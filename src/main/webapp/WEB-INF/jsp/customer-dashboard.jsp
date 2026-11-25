@@ -460,9 +460,17 @@
        <label for="requestedAddress">New Address</label>
        <textarea id="requestedAddress" rows="3" maxlength="1000"
                  placeholder="Enter your complete new address"></textarea>
-       <label for="addressProof">Address Proof (PDF, JPG or PNG)</label>
-       <input type="file" id="addressProof" accept=".pdf,.jpg,.jpeg,.png">
-       <button type="button" onclick="requestAddressOtp()">Send Address Verification OTP</button>
+      <label for="addressProof">Address Proof (PDF, JPG or PNG)</label>
+      <input type="file"
+             id="addressProof"
+             accept=".pdf,.jpg,.jpeg,.png"
+             onchange="resetAddressOtpForFileChange()">
+
+      <button type="button"
+              id="addressOtpRequestButton"
+              onclick="requestAddressOtp()">
+          Send Address Verification OTP
+      </button>
        <div id="addressOtpSection" style="display:none; margin-top:10px;">
            <label for="addressOtp">OTP sent to your registered phone</label>
            <input type="text" id="addressOtp" maxlength="6"
@@ -1082,28 +1090,121 @@
         }
     }
 
-    // REQUEST OTP FOR ADDRESS CHANGE
+    let addressOtpRequestInProgress = false;
+
+    // REQUEST OTP ONLY AFTER ADDRESS PROOF VALIDATION
     async function requestAddressOtp() {
         const status = document.getElementById("addressRequestStatus");
+        const proof = document.getElementById("addressProof").files[0];
+
+        if (addressOtpRequestInProgress) {
+            return;
+        }
+
+        if (!proof) {
+            addressOtpChallengeId = null;
+            document.getElementById("addressOtpSection").style.display = "none";
+
+            status.className = "message error-message";
+            status.textContent = "Please select an address proof document first.";
+            return;
+        }
+
+        addressOtpRequestInProgress = true;
+        addressOtpChallengeId = null;
+
+        document.getElementById("addressOtpSection").style.display = "none";
+        document.getElementById("addressOtp").value = "";
+        resetOtpResendCooldown(
+            "addressResendButton",
+            "addressResendCountdown"
+        );
+
+        status.className = "message";
+        status.textContent = "Validating address proof. Please wait...";
+
+        const formData = new FormData();
+        formData.append("proof", proof);
 
         try {
-            const result = await apiRequest(
+            const response = await fetch(
                 API + "/customer/profile/address/request-otp",
-                { method: "POST" }
+                {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: {
+                        "X-CSRF-TOKEN": getCsrfToken()
+                    },
+                    body: formData
+                }
             );
 
-            addressOtpChallengeId = result.challengeId;
+            const responseText = await response.text();
+            let data = null;
+
+            try {
+                data = responseText ? JSON.parse(responseText) : null;
+            } catch (e) {
+                data = responseText;
+            }
+
+            if (!response.ok) {
+                throw new Error(
+                    data && typeof data === "object"
+                        ? (data.message || data.error || JSON.stringify(data))
+                        : (data || "Document validation failed.")
+                );
+            }
+
+            if (!data || !data.challengeId) {
+                throw new Error("OTP challenge was not returned by the server.");
+            }
+
+            // Only show OTP controls after successful server-side validation.
+            addressOtpChallengeId = data.challengeId;
+
             document.getElementById("addressOtpSection").style.display = "block";
             document.getElementById("addressOtp").value = "";
-            startOtpResendCooldown("addressResendButton", "addressResendCountdown");
+
+            startOtpResendCooldown(
+                "addressResendButton",
+                "addressResendCountdown"
+            );
 
             status.className = "message success-message";
             status.textContent =
-                "OTP sent. Enter it to verify your address-change request.";
+                "Address proof passed security checks. OTP sent to your registered phone.";
+
         } catch (error) {
+            addressOtpChallengeId = null;
+
+            document.getElementById("addressOtpSection").style.display = "none";
+
             status.className = "message error-message";
-            status.textContent = "Unable to send address OTP: " + error.message;
+            status.textContent =
+                "Address proof validation failed: " + error.message;
+
+        } finally {
+            addressOtpRequestInProgress = false;
         }
+    }
+
+    // Invalidate the previous OTP flow whenever the selected file changes.
+    function resetAddressOtpForFileChange() {
+        addressOtpChallengeId = null;
+
+        document.getElementById("addressOtpSection").style.display = "none";
+        document.getElementById("addressOtp").value = "";
+
+        resetOtpResendCooldown(
+            "addressResendButton",
+            "addressResendCountdown"
+        );
+
+        const status = document.getElementById("addressRequestStatus");
+        status.className = "message";
+        status.textContent =
+            "Address proof changed. Validate the new file to request an OTP.";
     }
 
     // SUBMIT ADDRESS CHANGE REQUEST

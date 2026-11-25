@@ -18,18 +18,23 @@ import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 
 @Component
 public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
     private final UserRepository userRepository;
     private final AuditService auditService;
+    private final Environment environment;
 
     public SessionAuthenticationFilter(
             UserRepository userRepository,
-            AuditService auditService) {
+            AuditService auditService,
+            Environment environment) {
         this.userRepository = userRepository;
         this.auditService = auditService;
+        this.environment = environment;
     }
 
     @Override
@@ -41,6 +46,17 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
         String path = request.getServletPath();
 
+        boolean swaggerPath =
+                path.equals("/swagger-ui.html")
+                        || path.startsWith("/swagger-ui/")
+                        || path.equals("/v3/api-docs")
+                        || path.startsWith("/v3/api-docs/");
+
+        // Swagger bypasses application login checks only in development.
+        if (swaggerPath && environment.acceptsProfiles(Profiles.of("dev"))) {
+            return true;
+        }
+
         return path.equals("/")
                 || path.equals("/login")
                 || path.equals("/register")
@@ -50,9 +66,8 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
                 || path.startsWith("/webjars/")
                 || path.equals("/favicon.ico")
                 || path.equals("/error")
-                // Theme is a non-sensitive public setting used on the login/welcome pages too.
                 || (path.equals("/api/theme")
-                    && "GET".equalsIgnoreCase(request.getMethod()));
+                && "GET".equalsIgnoreCase(request.getMethod()));
     }
 
     @Override
@@ -193,12 +208,20 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
             allowed = true;
         }
 
-        // API documentation is for administrators only.
+//        // API documentation is for administrators only.
+//        if (path.equals("/swagger-ui.html")
+//                || path.startsWith("/swagger-ui/")
+//                || path.equals("/v3/api-docs")
+//                || path.startsWith("/v3/api-docs/")) {
+//            allowed = "ADMIN".equals(role);
+//        }
+
+        // Swagger is accessible only through the development profile.
         if (path.equals("/swagger-ui.html")
                 || path.startsWith("/swagger-ui/")
                 || path.equals("/v3/api-docs")
                 || path.startsWith("/v3/api-docs/")) {
-            allowed = "ADMIN".equals(role);
+            allowed = false;
         }
 
         // ADMIN DASHBOARD

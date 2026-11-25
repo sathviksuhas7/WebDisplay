@@ -91,8 +91,35 @@ public class CustomerAddressChangeController {
         }
     }
 
-    @PostMapping("/customer/profile/address/request-otp")
-    public ResponseEntity<?> requestAddressOtp(HttpSession session) {
+//    @PostMapping("/customer/profile/address/request-otp")
+//    public ResponseEntity<?> requestAddressOtp(HttpSession session) {
+//        User user = loggedInUser(session);
+//        Customer customer = customerFor(user);
+//
+//        if (customer.getPhone() == null || customer.getPhone().isBlank()) {
+//            throw new IllegalArgumentException(
+//                    "A registered phone number is required for address verification.");
+//        }
+//
+//        String challengeId = otpService.generateOtp(
+//                user.getId(),
+//                "ADDRESS_CHANGE",
+//                "SMS",
+//                customer.getPhone());
+//
+//        return ResponseEntity.ok(Map.of(
+//                "message", "Address verification OTP generated.",
+//                "challengeId", challengeId));
+//    }
+
+    @PostMapping(
+            value = "/customer/profile/address/request-otp",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+    )
+    public ResponseEntity<?> requestAddressOtp(
+            @RequestParam("proof") MultipartFile proof,
+            HttpSession session) throws IOException {
+
         User user = loggedInUser(session);
         Customer customer = customerFor(user);
 
@@ -101,6 +128,12 @@ public class CustomerAddressChangeController {
                     "A registered phone number is required for address verification.");
         }
 
+        // Validate the selected proof before generating an OTP.
+        validateProof(proof);
+
+        documentSecurityService.validateAndScan(proof);
+
+        // Generate OTP only after all document security checks pass.
         String challengeId = otpService.generateOtp(
                 user.getId(),
                 "ADDRESS_CHANGE",
@@ -108,7 +141,7 @@ public class CustomerAddressChangeController {
                 customer.getPhone());
 
         return ResponseEntity.ok(Map.of(
-                "message", "Address verification OTP generated.",
+                "message", "Address proof verified. Verification OTP generated.",
                 "challengeId", challengeId));
     }
 
