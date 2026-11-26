@@ -180,7 +180,33 @@
                 padding: 15px;
             }
         }
-    </style>
+            /* Upload security */
+        #uploadSecuritySection table { table-layout: fixed; width: 100%; }
+        #uploadSecuritySection td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+        #uploadSecuritySection th:nth-child(1) { width: 17%; } #uploadSecuritySection th:nth-child(2) { width: 11%; }
+        #uploadSecuritySection th:nth-child(3) { width: 15%; } #uploadSecuritySection th:nth-child(4) { width: 22%; }
+        #uploadSecuritySection th:nth-child(6) { width: 9%; }
+        .verdict-badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700; }
+        .verdict-MALICIOUS { background:#fee2e2; color:#991b1b; }
+        .verdict-SUSPICIOUS { background:#fef3c7; color:#92400e; }
+        .verdict-INVALID { background:#e2e8f0; color:#334155; }
+        .upload-incident-detail { margin-top:16px; padding:16px; border:1px solid #cbd5e1; border-radius:10px; background:#f8fafc; }
+        .upload-incident-detail h4 { margin:0 0 8px; }
+        .upload-incident-detail dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; margin:0 0 12px; }
+        .upload-incident-detail dt { font-weight:700; color:#475569; }
+        .upload-incident-detail dd { margin:0; word-break:break-all; }
+        .finding { border-left:4px solid #94a3b8; padding:8px 12px; margin:8px 0; background:#fff; border-radius:6px; }
+        .finding.MALICIOUS { border-color:#dc2626; }
+        .finding.SUSPICIOUS { border-color:#d97706; }
+        .finding code, .evidence { font-family:Menlo, Consolas, monospace; font-size:12px; }
+        .evidence { display:block; margin-top:6px; padding:6px 8px; background:#0f172a; color:#e2e8f0; border-radius:6px;
+                    white-space:pre-wrap; word-break:break-all; }
+        html.dark-theme .upload-incident-detail { background:#131c2e !important; border-color:#2c3b55 !important; }
+        html.dark-theme .finding { background:#1a2539 !important; }
+        html.dark-theme .verdict-MALICIOUS { background:#3a1418; color:#fca5a5; }
+        html.dark-theme .verdict-SUSPICIOUS { background:#3a2a0c; color:#fcd34d; }
+        html.dark-theme .verdict-INVALID { background:#22304a; color:#c5d3e8; }
+</style>
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/site-theme.css">
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/numeric-inputs.css">
     <script src="${pageContext.request.contextPath}/js/site-theme.js" data-context-path="${pageContext.request.contextPath}"></script>
@@ -448,6 +474,11 @@
                 <option value="LOGOUT">Logout</option>
                 <option value="FAILED_LOGIN">Failed Login</option>
                 <option value="SESSION_REPLACED">Session Replaced</option>
+                <option value="UPLOAD_BLOCKED_MALICIOUS">Upload blocked - malicious</option>
+                <option value="UPLOAD_BLOCKED_SUSPICIOUS">Upload blocked - suspicious</option>
+                <option value="UPLOAD_REJECTED_INVALID">Upload rejected - invalid</option>
+                <option value="UPLOAD_REJECTED_TOO_LARGE">Upload rejected - too large</option>
+                <option value="UPLOAD_ABUSE_LOCKOUT">Upload lockout</option>
             </select>
 
             <input type="datetime-local" id="auditFromDate"
@@ -514,6 +545,47 @@
 
         </div>
 
+    </div>
+
+    <div class="card" id="uploadSecuritySection">
+
+        <h3>Upload Security</h3>
+        <p>Every refused upload, with exactly what was found. Malicious and suspicious
+           files are kept encrypted in quarantine on the server (never downloadable here).</p>
+
+        <div class="audit-filters">
+            <select id="uploadVerdictFilter" onchange="renderUploadIncidents()">
+                <option value="">All results</option>
+                <option value="MALICIOUS">Malicious</option>
+                <option value="SUSPICIOUS">Suspicious</option>
+                <option value="INVALID">Invalid (not an attack)</option>
+            </select>
+            <input type="text" id="uploadSearch" placeholder="Search user, IP, file, reference"
+                   oninput="renderUploadIncidents()">
+        </div>
+        <button type="button" onclick="loadUploadIncidents()">Refresh</button>
+
+        <div id="uploadIncidentMessage" class="message"></div>
+
+        <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Result</th>
+                    <th>User / IP</th>
+                    <th>File (claimed &rarr; actual)</th>
+                    <th>What was found</th>
+                    <th></th>
+                </tr>
+                </thead>
+                <tbody id="uploadIncidentBody">
+                <tr><td colspan="6">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div id="uploadIncidentDetail" class="upload-incident-detail" hidden></div>
     </div>
 
 </div>
@@ -1001,6 +1073,112 @@
         loadAuditLogs(0);
     });
 
+
+    // ================= UPLOAD SECURITY =================
+    let uploadIncidents = [];
+
+    async function loadUploadIncidents() {
+        const body = document.getElementById("uploadIncidentBody");
+        const message = document.getElementById("uploadIncidentMessage");
+        message.textContent = "";
+        message.className = "message";
+        try {
+            uploadIncidents = await apiRequest(API + "/upload-incidents?limit=200") || [];
+            renderUploadIncidents();
+        } catch (error) {
+            body.innerHTML = "";
+            message.textContent = "Could not load upload incidents.";
+            message.className = "message error";
+            message.style.display = "block";
+        }
+    }
+
+    function renderUploadIncidents() {
+        const body = document.getElementById("uploadIncidentBody");
+        const verdict = document.getElementById("uploadVerdictFilter").value;
+        const term = document.getElementById("uploadSearch").value.trim().toLowerCase();
+        const rows = uploadIncidents.filter(function (i) {
+            if (verdict && i.verdict !== verdict) return false;
+            if (!term) return true;
+            return [i.reference, i.username, i.ipAddress, i.fileName, i.actualType]
+                .some(function (v) { return String(v || "").toLowerCase().includes(term); });
+        });
+        if (!rows.length) {
+            body.innerHTML = "<tr><td colspan=\"6\">No refused uploads" + (uploadIncidents.length ? " match the filter." : " yet.") + "</td></tr>";
+            return;
+        }
+        body.innerHTML = rows.map(function (i) {
+            const found = (i.findings || []).filter(function (f) { return f.blocking; })
+                .map(function (f) { return escapeHtml(f.title); }).join("<br>");
+            return "<tr>" +
+                "<td>" + escapeHtml(formatIncidentTime(i.time)) + "<br><small>" + escapeHtml(i.reference) + "</small></td>" +
+                "<td><span class=\"verdict-badge verdict-" + escapeHtml(i.verdict) + "\">" + escapeHtml(i.verdict) + "</span></td>" +
+                "<td>" + escapeHtml(i.username) + (i.role ? " (" + escapeHtml(i.role) + ")" : "") +
+                    "<br><small>" + escapeHtml(i.ipAddress) + "</small></td>" +
+                "<td>" + escapeHtml(i.fileName) + "<br><small>" + escapeHtml(i.claimedType) + " &rarr; " +
+                    escapeHtml(i.actualType) + "</small></td>" +
+                "<td>" + found + "</td>" +
+                "<td><button type=\"button\" class=\"secondary\" data-ref=\"" + escapeHtml(i.reference) +
+                    "\" onclick=\"showUploadIncident(this.dataset.ref)\">Details</button></td>" +
+                "</tr>";
+        }).join("");
+    }
+
+    function formatIncidentTime(value) {
+        if (!value) return "";
+        const d = new Date(value);
+        return isNaN(d) ? value : d.toLocaleString();
+    }
+
+    function showUploadIncident(reference) {
+        const i = uploadIncidents.find(function (x) { return x.reference === reference; });
+        const panel = document.getElementById("uploadIncidentDetail");
+        if (!i) return;
+        const field = function (label, value) {
+            return "<dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value == null ? "-" : value) + "</dd>";
+        };
+        const findings = (i.findings || []).map(function (f) {
+            return "<div class=\"finding " + escapeHtml(f.level) + "\">" +
+                "<strong>" + escapeHtml(f.title) + "</strong> " +
+                "<span class=\"verdict-badge verdict-" + escapeHtml(f.level) + "\">" +
+                    escapeHtml(f.blocking ? f.level : "NOTE") + "</span> <code>" + escapeHtml(f.code) + "</code>" +
+                "<div>" + escapeHtml(f.detail) + "</div>" +
+                (f.evidence ? "<span class=\"evidence\">" + escapeHtml(f.evidence) + "</span>" : "") +
+                "</div>";
+        }).join("");
+        const attachments = (i.embeddedFiles || []).map(function (e) {
+            return escapeHtml(e.name) + " (" + escapeHtml(e.actualType) + ", " + escapeHtml(e.sizeBytes) + " bytes)";
+        }).join("<br>");
+        panel.innerHTML =
+            "<h4>" + escapeHtml(i.reference) + " &mdash; " + escapeHtml(i.verdict) + "</h4>" +
+            "<dl>" +
+            field("Time", formatIncidentTime(i.time)) +
+            field("Where", i.purpose) +
+            field("User", (i.username || "") + (i.role ? " (" + i.role + ", id " + i.userId + ")" : "")) +
+            field("IP address", i.ipAddress + (i.forwardedFor ? " (forwarded for " + i.forwardedFor + ")" : "")) +
+            field("Browser / tool", i.userAgent) +
+            field("Request", i.requestPath) +
+            field("File name", i.fileName) +
+            field("Sent as", i.declaredContentType) +
+            field("Size", i.sizeBytes + " bytes") +
+            field("SHA-256", i.sha256) +
+            field("Claimed type", i.claimedType) +
+            field("Actual type", i.actualType) +
+            field("Antivirus", i.antivirus) +
+            field("Quarantine", i.quarantine) +
+            "</dl>" +
+            (attachments ? "<p><strong>Files inside the upload:</strong><br>" + attachments + "</p>" : "") +
+            "<h4>Findings</h4>" + findings;
+        panel.hidden = false;
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    document.addEventListener("wd:tabchange", function (event) {
+        if (event.detail && event.detail.tab === "upload-security") loadUploadIncidents();
+    });
+    document.addEventListener("DOMContentLoaded", function () {
+        if (window.WDNav && window.WDNav.current && window.WDNav.current() === "upload-security") loadUploadIncidents();
+    });
 </script>
 
 </body>

@@ -46,6 +46,7 @@
                 { id: "staff", label: "Staff", sections: ["Staff Management", "#editCard"] },
                 { id: "add-staff", label: "Add Staff", sections: ["Create Staff Account"] },
                 { id: "audit", label: "Audit History", sections: ["Audit History"] },
+                { id: "upload-security", label: "Upload Security", sections: ["#uploadSecuritySection"] },
                 { id: "settings", label: "Settings", sections: ["#siteThemeSettings"] }
             ]
         },

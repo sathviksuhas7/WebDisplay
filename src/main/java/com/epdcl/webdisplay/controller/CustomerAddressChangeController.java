@@ -3,6 +3,7 @@ package com.epdcl.webdisplay.controller;
 import com.epdcl.webdisplay.audit.AuditService;
 import com.epdcl.webdisplay.entity.Customer;
 import com.epdcl.webdisplay.entity.CustomerAddressChangeRequest;
+import com.epdcl.webdisplay.service.security.upload.SecureDocumentStorage;
 import com.epdcl.webdisplay.entity.Role;
 import com.epdcl.webdisplay.entity.User;
 import com.epdcl.webdisplay.repo.CustomerAddressChangeRequestRepository;
@@ -35,6 +36,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.StandardOpenOption;
 
+
 @RestController
 @RequestMapping("/api")
 public class CustomerAddressChangeController {
@@ -48,6 +50,7 @@ public class CustomerAddressChangeController {
     private final AuditService auditService;
     private final Path uploadDirectory;
     private final DocumentSecurityService documentSecurityService;
+    private final SecureDocumentStorage secureDocumentStorage;
 
     public CustomerAddressChangeController(
             CustomerRepository customerRepository,
@@ -56,6 +59,7 @@ public class CustomerAddressChangeController {
             ProfileOtpChallengeRepository otpRepository,
             AuditService auditService,
             DocumentSecurityService documentSecurityService,
+            SecureDocumentStorage secureDocumentStorage,
             @Value("${app.document.upload-dir}") String uploadDirectory) {
 
         this.documentSecurityService = documentSecurityService;
@@ -68,6 +72,7 @@ public class CustomerAddressChangeController {
         this.uploadDirectory = Paths.get(uploadDirectory)
                 .toAbsolutePath().normalize().resolve("address-proofs")
                 .normalize();
+        this.secureDocumentStorage = secureDocumentStorage;
     }
 
     private User loggedInUser(HttpSession session) {
@@ -128,10 +133,11 @@ public class CustomerAddressChangeController {
                     "A registered phone number is required for address verification.");
         }
 
-        // Validate the selected proof before generating an OTP.
-        validateProof(proof);
+        // Full security check of the proof before generating an OTP. (Every
+        // rejection is recorded with the exact reason by the security service.)
 
-        documentSecurityService.validateAndScan(proof);
+        documentSecurityService.validateAndScan(
+                        proof, DocumentSecurityService.PURPOSE_ADDRESS_PROOF);
 
         // Generate OTP only after all document security checks pass.
         String challengeId = otpService.generateOtp(
@@ -146,6 +152,7 @@ public class CustomerAddressChangeController {
     }
 
     @PostMapping("/customer/profile/address/request")
+    @Transactional(rollbackFor = IOException.class)
     public ResponseEntity<?> submitAddressRequest(
             @RequestParam("requestedAddress") String requestedAddress,
             @RequestParam("challengeId") String challengeId,
@@ -182,9 +189,9 @@ public class CustomerAddressChangeController {
 
         // Check the proof file first (format, structure, antivirus) so a bad
         // file does not use up the customer's OTP.
-        validateProof(proof);
         DocumentSecurityService.ValidatedDocument validated =
-                documentSecurityService.validateAndScan(proof);
+                documentSecurityService.validateAndScan(
+                        proof, DocumentSecurityService.PURPOSE_ADDRESS_PROOF);
         String extension = switch (validated.contentType()) {
             case "application/pdf" -> "pdf";
             case "image/png" -> "png";
@@ -192,17 +199,15 @@ public class CustomerAddressChangeController {
         };
 
         otpService.verifyOtp(user.getId(), challengeId, otp);
-        Files.createDirectories(uploadDirectory);
-
         String storedName = UUID.randomUUID() + "." + extension;
-        Path destination = uploadDirectory.resolve(storedName).normalize();
 
-        if (!destination.startsWith(uploadDirectory)) {
-            throw new IllegalArgumentException("Invalid proof file.");
-        }
+        Path destination = secureDocumentStorage.save(
+                uploadDirectory,
+                storedName,
+                validated.bytes()
+        );
 
-        Files.write(destination, validated.bytes(),
-                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        secureDocumentStorage.deleteOnRollback(destination);
 
         CustomerAddressChangeRequest change =
                 new CustomerAddressChangeRequest();
@@ -288,6 +293,8 @@ public class CustomerAddressChangeController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "inline; filename=\"" + safeHeaderName(change.getProofFileName()) + "\"")
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store, private")
                 .contentType(mediaType)
                 .body(resource);
     }

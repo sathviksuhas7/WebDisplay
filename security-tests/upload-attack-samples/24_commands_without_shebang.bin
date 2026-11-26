@@ -1,0 +1,1 @@
+whoami; id; uname -a; cat /etc/passwd

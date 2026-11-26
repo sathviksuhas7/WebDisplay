@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.UUID;
+import com.epdcl.webdisplay.service.security.upload.SecureDocumentStorage;
 
 @Service
 public class CustomerIdDocumentService {
@@ -35,6 +36,7 @@ public class CustomerIdDocumentService {
     private final AccountService accountService;
     private final Path uploadDirectory;
     private final DocumentSecurityService documentSecurityService;
+    private final SecureDocumentStorage secureDocumentStorage;
 
 
     public CustomerIdDocumentService(
@@ -43,6 +45,7 @@ public class CustomerIdDocumentService {
             AccountRepository accountRepository,
             AccountService accountService,
             DocumentSecurityService documentSecurityService,
+            SecureDocumentStorage secureDocumentStorage,
             @Value("${app.document.upload-dir}") String uploadDir) {
 
         this.documentRepository = documentRepository;
@@ -51,6 +54,7 @@ public class CustomerIdDocumentService {
         this.accountService = accountService;
         this.documentSecurityService = documentSecurityService;
         this.uploadDirectory = Paths.get(uploadDir).toAbsolutePath().normalize();
+        this.secureDocumentStorage = secureDocumentStorage;
 
 
     }
@@ -63,7 +67,7 @@ public class CustomerIdDocumentService {
                 .findByUploadedByUserIdOrderByUploadedAtDesc(uploadedByUserId);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = IOException.class)
     public AccountDto createAccountWithDocument(
             Long customerId,
             String branchName,
@@ -72,7 +76,8 @@ public class CustomerIdDocumentService {
             MultipartFile file,
             Long uploadedByUserId) throws IOException {
 
-        DocumentSecurityService.ValidatedDocument validated = documentSecurityService.validateAndScan(file);
+        DocumentSecurityService.ValidatedDocument validated = documentSecurityService.validateAndScan(
+                file, DocumentSecurityService.PURPOSE_ID_DOCUMENT);
 
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new RuntimeException("Customer not found"));
@@ -94,21 +99,24 @@ public class CustomerIdDocumentService {
         account.setActive(false);
         accountRepository.save(account);
 
-        Files.createDirectories(uploadDirectory);
-
         String originalName = getSafeOriginalFileName(file);
 
-        String extension = originalName.substring(
-                originalName.lastIndexOf('.') + 1).toLowerCase();
+        String extension = switch (validated.contentType()) {
+            case "application/pdf" -> "pdf";
+            case "image/png" -> "png";
+            case "image/jpeg" -> "jpg";
+            default -> throw new IOException("Unsupported verified document type.");
+        };
 
         String storedName = UUID.randomUUID() + "." + extension;
-        Path destination = uploadDirectory.resolve(storedName).normalize();
 
-        if (!destination.startsWith(uploadDirectory)) {
-            throw new RuntimeException("Invalid file path");
-        }
+        Path destination = secureDocumentStorage.save(
+                uploadDirectory,
+                storedName,
+                validated.bytes()
+        );
 
-        Files.write(destination, validated.bytes(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        secureDocumentStorage.deleteOnRollback(destination);
 
         CustomerIdDocument document = new CustomerIdDocument();
         document.setCustomer(customer);
@@ -126,13 +134,14 @@ public class CustomerIdDocumentService {
     }
 
 
-    @Transactional
+    @Transactional(rollbackFor = IOException.class)
     public void reuploadRejectedDocument(
             Long documentId,
             MultipartFile file,
             Long uploadedByUserId) throws IOException {
 
-        DocumentSecurityService.ValidatedDocument validated = documentSecurityService.validateAndScan(file);
+        DocumentSecurityService.ValidatedDocument validated = documentSecurityService.validateAndScan(
+                file, DocumentSecurityService.PURPOSE_ID_REUPLOAD);
 
         CustomerIdDocument document = documentRepository.findById(documentId)
                 .orElseThrow(() ->
@@ -151,22 +160,43 @@ public class CustomerIdDocumentService {
                     "Only rejected documents can be re-uploaded.");
         }
 
-        Files.createDirectories(uploadDirectory);
+        // Save the old file path before updating the document record.
+        Path oldFile = null;
+
+        if (document.getFilePath() != null) {
+            Path previous = Paths.get(document.getFilePath())
+                    .toAbsolutePath()
+                    .normalize();
+
+            if (previous.startsWith(uploadDirectory)
+                    && !Files.isSymbolicLink(previous)
+                    && Files.isRegularFile(previous)) {
+                oldFile = previous;
+            }
+        }
 
         String originalName = getSafeOriginalFileName(file);
 
-        String extension = originalName.substring(
-                originalName.lastIndexOf('.') + 1).toLowerCase();
+        String extension = switch (validated.contentType()) {
+            case "application/pdf" -> "pdf";
+            case "image/png" -> "png";
+            case "image/jpeg" -> "jpg";
+            default -> throw new IOException("Unsupported verified document type.");
+        };
 
         String storedName = UUID.randomUUID() + "." + extension;
 
-        Path destination = uploadDirectory.resolve(storedName).normalize();
+        Path destination = secureDocumentStorage.save(
+                uploadDirectory,
+                storedName,
+                validated.bytes()
+        );
 
-        if (!destination.startsWith(uploadDirectory)) {
-            throw new RuntimeException("Invalid file path");
+        secureDocumentStorage.deleteOnRollback(destination);
+
+        if (oldFile != null) {
+            secureDocumentStorage.deleteAfterCommit(oldFile);
         }
-
-        Files.write(destination, validated.bytes(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
 
         // Update the EXISTING document record.
         document.setOriginalFileName(originalName);

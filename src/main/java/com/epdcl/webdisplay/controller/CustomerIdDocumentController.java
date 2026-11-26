@@ -335,6 +335,10 @@ public class CustomerIdDocumentController {
                         HttpHeaders.CONTENT_DISPOSITION,
                         "inline"
                 )
+                // Never let the browser guess another type (e.g. HTML) and
+                // never keep identity documents in the browser cache.
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store, private")
                 .contentType(
                         MediaType.parseMediaType(contentType)
                 )

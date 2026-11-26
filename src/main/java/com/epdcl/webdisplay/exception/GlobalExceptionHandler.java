@@ -8,10 +8,58 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.epdcl.webdisplay.audit.AuditService;
+import com.epdcl.webdisplay.entity.User;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
 import java.time.LocalDateTime;
 
 @ControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger uploadLog = LoggerFactory.getLogger("UPLOAD_SECURITY");
+
+    private final AuditService auditService;
+
+    public GlobalExceptionHandler(AuditService auditService) {
+        this.auditService = auditService;
+    }
+
+    /**
+     * Files over the multipart limit are refused by Spring before any upload
+     * code runs, so they are recorded here (with the real request size).
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorDetails> handleUploadTooLarge(
+            MaxUploadSizeExceededException exception,
+            HttpServletRequest request,
+            WebRequest webRequest) {
+
+        User user = null;
+        HttpSession session = request.getSession(false);
+        if (session != null && session.getAttribute("loggedInUser") instanceof User u) {
+            user = u;
+        }
+        long size = request.getContentLengthLong();
+        String details = "Upload refused before inspection: request of " + (size < 0 ? "unknown size" : size + " bytes")
+                + " to " + request.getRequestURI() + " exceeds the 5 MB limit (" + exception.getMessage() + ").";
+        uploadLog.info("UPLOAD_SECURITY_EVENT verdict=INVALID action=UPLOAD_REJECTED_TOO_LARGE user={} ip={} path={} size={}",
+                user == null ? "anonymous" : user.getUsername(), request.getRemoteAddr(), request.getRequestURI(), size);
+        try {
+            auditService.recordSecurityEvent(user, "UPLOAD_REJECTED_TOO_LARGE", details, request);
+        } catch (RuntimeException ex) {
+            uploadLog.error("Could not audit oversized upload: {}", ex.toString());
+        }
+        return new ResponseEntity<>(
+                new ErrorDetails(LocalDateTime.now(),
+                        "The file is larger than 5 MB. Please upload a smaller scan or photo.",
+                        webRequest.getDescription(false), "FILE_TOO_LARGE"),
+                HttpStatus.PAYLOAD_TOO_LARGE);
+    }
 
     // Handle AccountException
     @ExceptionHandler(AccountException.class)

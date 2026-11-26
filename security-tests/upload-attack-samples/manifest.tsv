@@ -1,0 +1,44 @@
+# file	name sent	content type	expected	technique
+01_script_as_pdf.bin	Aadhaar_Card_Scan.pdf	application/pdf	BLOCK	Shell script renamed to .pdf
+02_script_after_jpeg_end.bin	Passport_Photo.jpg	image/jpeg	BLOCK	Real photo with a shell script appended after the image end
+03_php_in_png_metadata.bin	PAN_Card.png	image/png	BLOCK	PHP web-shell code hidden in PNG text metadata
+04_pdf_javascript.bin	Electricity_Bill.pdf	application/pdf	BLOCK	PDF that runs JavaScript when opened
+05_pdf_launch_action.bin	Bank_Statement.pdf	application/pdf	BLOCK	PDF that tries to start cmd.exe when opened
+06_pdf_with_attached_script.bin	Rent_Agreement.pdf	application/pdf	BLOCK	PDF carrying a hidden attached shell script
+07_windows_exe_as_jpg.bin	Voter_ID.jpg	image/jpeg	BLOCK	Windows executable (EXE) renamed to .jpg
+08_linux_elf_as_pdf.bin	Driving_Licence.pdf	application/pdf	BLOCK	Linux executable (ELF) renamed to .pdf
+09_zip_hidden_in_jpeg.bin	Selfie_With_ID.jpg	image/jpeg	BLOCK	Photo with a ZIP archive of scripts glued on (JPEG/ZIP polyglot)
+10_jsp_in_jpeg_comment.bin	Aadhaar_Back.jpg	image/jpeg	BLOCK	JSP web-shell code hidden in the JPEG comment segment
+11_script_pdf_polyglot.bin	ID_Proof.pdf	application/pdf	BLOCK	Shell script on top, real PDF underneath (opens in PDF readers, runs as a script)
+12_rlo_filename_spoof.bin	Photo_‮gpj.sh	image/jpeg	BLOCK	Name shows as 'Photo_hs.jpg' but really ends in .sh (Unicode right-to-left trick)
+13_pdf_obfuscated_javascript.bin	Utility_Bill.pdf	application/pdf	BLOCK	PDF JavaScript with the keyword hex-escaped to dodge scanners
+14_eicar_antivirus_test.bin	Address_Proof.pdf	application/pdf	BLOCK	EICAR standard antivirus test file (antivirus must flag it)
+15_html_after_png_end.bin	Signature.png	image/png	BLOCK	Real PNG with an HTML/JavaScript page appended after the image end
+16_pdf_submit_form.bin	Form16.pdf	application/pdf	BLOCK	PDF that sends data to an outside server when opened
+17_pdf_xfa_form.bin	Application_Form.pdf	application/pdf	BLOCK	PDF with a dynamic XFA form (can carry scripts)
+18_double_extension.bin	id_card.php.jpg	image/jpeg	BLOCK	Double extension .php.jpg (aimed at misconfigured servers)
+19_decompression_bomb.bin	Scan.png	image/png	BLOCK	Tiny PNG claiming 30000x30000 pixels (memory exhaustion)
+20_log4shell_in_pdf_title.bin	KYC_Details.pdf	application/pdf	BLOCK	Log4Shell lookup hidden in the PDF title (targets logs)
+21_path_traversal_name.bin	../../../../opt/tomcat/webapps/ROOT/photo.png	image/png	BLOCK	File name tries to escape the upload folder
+22_xss_in_filename.bin	<img src=x onerror=alert(1)>.jpg	image/jpeg	BLOCK	File name carries HTML/JavaScript aimed at staff screens
+23_content_type_tampered.bin	Salary_Slip.pdf	text/x-shellscript	BLOCK	Request altered: real PDF sent with a script content type
+24_commands_without_shebang.bin	Payslip.pdf	application/pdf	BLOCK	Shell commands (no #! line) renamed to .pdf
+25_javascript_in_old_pdf_revision.bin	Tax_Receipt.pdf	application/pdf	BLOCK	JavaScript left in an earlier revision of an incrementally-updated PDF
+26_html_as_png.bin	Payment_Receipt.png	image/png	BLOCK	HTML page renamed to .png
+27_svg_as_png.bin	Logo.png	image/png	BLOCK	SVG with script renamed to .png
+28_pdf_javascript_link.bin	Loan_Sanction_Letter.pdf	application/pdf	BLOCK	Link inside the PDF that runs javascript:
+30_base64_script_in_xmp.bin	Aadhaar_Front.jpg	image/jpeg	BLOCK	Shell script Base64-encoded inside the photo's XMP metadata
+31_fake_samsung_trailer.bin	20261125_101531.jpg	image/jpeg	BLOCK	Hidden data disguised as Samsung camera data
+32_eicar_inside_pdf_attachment.bin	Property_Tax.pdf	application/pdf	BLOCK	Antivirus test file hidden (compressed) inside a PDF attachment
+33_javascript_on_page_open.bin	Water_Bill.pdf	application/pdf	BLOCK	JavaScript that runs when page 1 is shown (not on document open)
+34_deeply_nested_pdf.bin	Gas_Bill.pdf	application/pdf	BLOCK	PDF nested thousands of levels deep (parser crash attempt)
+29_damaged_pdf.bin	Statement.pdf	application/pdf	BLOCK	Truncated / damaged PDF (rejected as invalid, not an attack)
+c01_clean_scan.bin	Aadhaar.pdf	application/pdf	ACCEPT	Normal PDF
+c02_clean_photo.bin	Passport_Photo.jpg	image/jpeg	ACCEPT	Normal JPEG photo
+c03_clean_png.bin	PAN_Card.png	image/png	ACCEPT	Normal PNG scan
+c04_phone_photo_exif_xmp.bin	IMG_20261125_101530.jpg	image/jpeg	ACCEPT	Phone photo with EXIF and XMP metadata
+c05_photo_with_padding.bin	Photo.jpeg	image/jpeg	ACCEPT	Photo with zero padding after the end (some phones/scanners do this)
+c06_pdf_with_web_link.bin	Electricity_Bill_Downloaded.pdf	application/pdf	ACCEPT	Downloaded bill with a normal web link
+c07_photo_with_preview_image.bin	IMG_4521.JPG	image/jpeg	ACCEPT	Phone photo with a second (preview/depth) image after it
+c08_samsung_trailer.bin	20261125_101530.jpg	image/jpeg	ACCEPT	Samsung photo with camera data after the image
+c09_upper_case_ext.bin	SCAN.PNG	image/png	ACCEPT	Upper-case extension

@@ -299,9 +299,8 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
                                 && path.matches("/api/id-documents/\\d+/reupload"))
                                 ||
                                 (HttpMethod.POST.matches(request.getMethod())
-                                        && path.equals(
-                                        "/api/id-documents/test/base64-validation"
-                                ));
+                                        && (path.equals("/api/id-documents/test/base64-validation")
+                                        || path.equals("/api/id-documents/test/upload-validation")));
             } else if ("BANK_MANAGER".equals(role)) {
 
                 // BANK MANAGER: ONLY DOCUMENT VERIFICATION APIs
