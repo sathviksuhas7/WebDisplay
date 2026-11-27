@@ -48,10 +48,12 @@ public class SecurityCenterService {
     private static final Logger log = LogManager.getLogger("SECURITY_CENTER");
 
     static final List<String> SIGN_IN = List.of("LOGIN");
-    static final List<String> AGAINST_USERNAME = List.of("FAILED_LOGIN", "LOGIN_BLOCKED_LOCKED", "LOGIN_LOCKED");
+    static final List<String> AGAINST_USERNAME = List.of("FAILED_LOGIN", "LOGIN_BLOCKED_LOCKED", "LOGIN_LOCKED",
+            "PASSWORD_CONFIRM_FAILED");
     static final List<String> ACCOUNT_EVENTS = List.of(
             "LOGIN", "SESSION_REPLACED", "PASSWORD_CHANGED", "CUSTOMER_PHONE_UPDATED", "CUSTOMER_EMAIL_UPDATED",
-            "TRANSFER_SENT", "TRANSFER_OTP_SENT", "SECURITY_REPORTED_NOT_ME", "TRANSFERS_FROZEN",
+            "TRANSFER_SENT", "TRANSFER_OTP_SENT", "TRANSFER_REFUSED", "TRANSFER_OTP_FAILED",
+            "SECURITY_REPORTED_NOT_ME", "TRANSFERS_FROZEN",
             "TRANSFERS_UNFROZEN", "BENEFICIARY_ADDED", "BENEFICIARY_DELETED");
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH);
@@ -165,6 +167,9 @@ public class SecurityCenterService {
             case "CUSTOMER_EMAIL_UPDATED" -> "E-mail address changed";
             case "TRANSFER_SENT" -> "Money sent";
             case "TRANSFER_OTP_SENT" -> "One-time code sent for a transfer";
+            case "TRANSFER_REFUSED" -> "Transfer refused (no money moved)";
+            case "TRANSFER_OTP_FAILED" -> "Wrong one-time code entered for a transfer";
+            case "PASSWORD_CONFIRM_FAILED" -> "Wrong current password when changing password";
             case "SECURITY_REPORTED_NOT_ME" -> "You reported unrecognised activity";
             case "TRANSFERS_FROZEN" -> "Outgoing transfers frozen";
             case "TRANSFERS_UNFROZEN" -> "Outgoing transfers restored";
@@ -176,7 +181,8 @@ public class SecurityCenterService {
 
     static String severity(String action) {
         return switch (action == null ? "" : action) {
-            case "FAILED_LOGIN", "LOGIN_BLOCKED_LOCKED", "SESSION_REPLACED" -> "warning";
+            case "FAILED_LOGIN", "LOGIN_BLOCKED_LOCKED", "SESSION_REPLACED", "TRANSFER_REFUSED",
+                 "TRANSFER_OTP_FAILED", "PASSWORD_CONFIRM_FAILED" -> "warning";
             case "LOGIN_LOCKED", "SECURITY_REPORTED_NOT_ME", "TRANSFERS_FROZEN" -> "danger";
             default -> "info";
         };
@@ -206,6 +212,21 @@ public class SecurityCenterService {
 
     // ------------------------------------------------------------ "This wasn't me"
 
+    /** Reason shown in the frozen-accounts list: the customer's own words when given (fits 255 chars). */
+    public static String frozenReason(String customerNote, Long ticketId) {
+        String ticket = ticketId == null ? "" : " (ticket #" + ticketId + ")";
+        if (customerNote == null || customerNote.isBlank()) {
+            return "Customer reported activity they did not recognise" + ticket;
+        }
+        String prefix = "Customer reported: \"";
+        int room = 255 - prefix.length() - 1 - ticket.length();
+        String note = customerNote.replaceAll("\\s+", " ").trim();
+        if (note.length() > room) {
+            note = note.substring(0, Math.max(0, room - 3)) + "...";
+        }
+        return prefix + note + "\"" + ticket;
+    }
+
     public record ReportResult(Long ticketId, int frozenAccounts) { }
 
     @Transactional
@@ -222,8 +243,13 @@ public class SecurityCenterService {
         int frozen = 0;
         List<Long> accountIds = accounts.findByCustomerCustomerId(customer.getCustomerId())
                 .stream().map(Account::getId).toList();
+        String reason = frozenReason(customerNote, null);
+        List<Long> frozenNow = new java.util.ArrayList<>();
         for (Long accountId : accountIds) {
-            frozen += accounts.freeze(accountId, "you reported activity you did not recognise", now);
+            if (accounts.freeze(accountId, reason, now) > 0) {
+                frozen++;
+                frozenNow.add(accountId);
+            }
         }
 
         // 2) Force a new password before anything else can be done.
@@ -264,6 +290,12 @@ public class SecurityCenterService {
             t.setCreatedVia("SECURITY_CENTER");
             ticketRepository.save(t);
         });
+        // Now that the ticket exists, show its number (and the customer's words)
+        // to the bank manager in the frozen-accounts list.
+        String withTicket = frozenReason(customerNote, created.getTicketId());
+        for (Long accountId : frozenNow) {
+            accounts.updateFrozenReason(accountId, withTicket);
+        }
 
         auditService.recordActivity(fresh, "SECURITY_REPORTED_NOT_ME",
                 "Customer reported unrecognised activity. Transfers frozen on " + frozen

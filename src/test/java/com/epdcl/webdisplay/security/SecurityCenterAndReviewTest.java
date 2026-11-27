@@ -110,6 +110,8 @@ class SecurityCenterAndReviewTest {
 
         assertEquals(1, r.frozenAccounts());
         assertTrue(w.raviAcc.isTransfersFrozen());
+        assertEquals("Customer reported: \"I did not log in at 3am\" (ticket #" + r.ticketId() + ")",
+                w.raviAcc.getFrozenReason(), "the bank manager sees the customer's own words and the ticket");
         assertTrue(users.rows.get(w.raviUser.getId()).isMustChangePassword(), "password change forced");
         SupportTicketDto ticket = createdTickets.get(0);
         assertEquals("URGENT", ticket.getPriority());
@@ -135,7 +137,8 @@ class SecurityCenterAndReviewTest {
                         .filter(r -> !r.getStatus().equals(a[0])).toList())
                 .on("countByStatus", a -> reviews.all().stream().filter(r -> r.getStatus().equals(a[0])).count());
         return new TransferReviewService(Fakes.repository(TransferReviewRepository.class, reviews),
-                Fakes.repository(AccountRepository.class, w.accounts), w.auditService);
+                Fakes.repository(AccountRepository.class, w.accounts), w.auditService,
+                Fakes.repository(AuditLogRepository.class, w.audit));
     }
 
     private TransferReview flagged() {
@@ -190,11 +193,39 @@ class SecurityCenterAndReviewTest {
         assertEquals(2, closed.size());
         assertEquals(List.of("LARGE_AMOUNT (+60): x", "NEW_RECIPIENT_HIGH_VALUE (+25): y"), closed.get(0).get("reasons"));
 
-        assertThrows(IllegalArgumentException.class, () -> svc.unfreeze(w.raviAcc.getId(), "", manager(), req));
-        svc.unfreeze(w.raviAcc.getId(), "Verified customer at branch with ID", manager(), req);
+        String number = w.raviAcc.getAccountNumber();
+        assertThrows(IllegalArgumentException.class, () -> svc.unfreeze(number, "", manager(), req));
+        IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class,
+                () -> svc.unfreeze("DC0000000000", "Verified at branch", manager(), req));
+        assertEquals("No account with number DC0000000000 was found.", unknown.getMessage());
+        svc.unfreeze(number, "Verified customer at branch with ID", manager(), req);
         assertFalse(w.raviAcc.isTransfersFrozen());
         assertTrue(w.audit.all().stream().anyMatch(l -> l.getAction().equals("TRANSFERS_UNFROZEN")));
         assertThrows(IllegalArgumentException.class,
-                () -> svc.unfreeze(w.raviAcc.getId(), "second time", manager(), req), "not frozen any more");
+                () -> svc.unfreeze(number, "second time", manager(), req), "not frozen any more");
+    }
+
+    @Test
+    void frozenReasonWithoutANoteAndWithAVeryLongNoteStillFits() {
+        assertEquals("Customer reported activity they did not recognise (ticket #5)",
+                SecurityCenterService.frozenReason(null, 5L));
+        String longNote = "x".repeat(600);
+        String reason = SecurityCenterService.frozenReason(longNote, 123456L);
+        assertTrue(reason.length() <= 255, "fits the column: " + reason.length());
+        assertTrue(reason.endsWith("...\" (ticket #123456)"));
+    }
+
+    @Test
+    void refusedTransfersAreListedForTheManager() {
+        w.paidBefore(w.raviAcc, w.sitaAcc);
+        w.auditService.recordActivity(w.raviUser, "TRANSFER_REFUSED",
+                "DAILY_LIMIT: This transfer would go over your daily transfer limit", null);
+        w.auditService.recordActivity(w.raviUser, "TRANSFER_OTP_FAILED", "Incorrect code. 4 attempts left.", null);
+        w.auditService.recordActivity(w.raviUser, "TRANSFER_SENT", "fine", null);
+        List<Map<String, Object>> rows = reviewService().refusedAttempts();
+        assertEquals(2, rows.size());
+        assertTrue(rows.stream().anyMatch(m -> "Transfer refused".equals(m.get("kind"))
+                && ((String) m.get("details")).startsWith("DAILY_LIMIT")));
+        assertTrue(rows.stream().anyMatch(m -> "Wrong one-time code".equals(m.get("kind"))));
     }
 }

@@ -1,5 +1,7 @@
 package com.epdcl.webdisplay.service.impl;
 
+import java.util.List;
+import java.util.ArrayList;
 import com.epdcl.webdisplay.entity.ProfileOtpChallenge;
 import com.epdcl.webdisplay.repo.ProfileOtpChallengeRepository;
 
@@ -180,5 +182,88 @@ public class ProfileOtpService {
         repository.save(challenge);
 
         return true;
+    }
+
+    /** One code typed by the customer, with a label used in messages ("new e-mail"). */
+    public record OtpEntry(String label, String challengeId, String submittedOtp) { }
+
+    /**
+     * Verifies SEVERAL codes for one change (e.g. old e-mail + new e-mail + phone)
+     * as a unit: the codes are only marked used when ALL of them are correct.
+     *
+     * Verifying them one by one would use up the correct ones even when another
+     * is wrong, and the customer's corrected retry would then fail with
+     * "already used". Wrong codes still count as attempts.
+     */
+    @Transactional(noRollbackFor = {IllegalArgumentException.class, IllegalStateException.class})
+    public void verifyAll(Long userId, List<OtpEntry> entries) {
+        if (userId == null || entries == null || entries.isEmpty()) {
+            throw new IllegalArgumentException("Invalid OTP request");
+        }
+
+        // 1) Every code must be present, 6 digits, and belong to a live challenge.
+        List<ProfileOtpChallenge> challenges = new ArrayList<>();
+        for (OtpEntry e : entries) {
+            if (e.challengeId() == null || e.challengeId().isBlank()
+                    || e.submittedOtp() == null || !e.submittedOtp().trim().matches("\\d{6}")) {
+                throw new IllegalArgumentException("Enter the 6-digit OTP sent to your " + e.label() + ".");
+            }
+            ProfileOtpChallenge c = repository.findByChallengeId(e.challengeId().trim())
+                    .orElseThrow(() -> new IllegalStateException("The OTP for your " + e.label()
+                            + " has expired or was replaced. Please resend the OTPs."));
+            if (!c.getUserId().equals(userId)) {
+                throw new IllegalArgumentException("Invalid OTP challenge");
+            }
+            if (c.getVerifiedAt() != null) {
+                throw new IllegalStateException("The OTP for your " + e.label()
+                        + " has already been used. Please resend the OTPs.");
+            }
+            if (LocalDateTime.now().isAfter(c.getExpiresAt())) {
+                repository.delete(c);
+                throw new IllegalStateException("The OTP for your " + e.label()
+                        + " has expired. Please resend the OTPs.");
+            }
+            if (c.getAttempts() >= MAX_ATTEMPTS) {
+                repository.delete(c);
+                throw new IllegalStateException("Too many wrong attempts for your " + e.label()
+                        + ". Please resend the OTPs.");
+            }
+            challenges.add(c);
+        }
+
+        // 2) Check all codes; count a wrong attempt on each wrong one.
+        List<String> wrong = new ArrayList<>();
+        boolean exhausted = false;
+        for (int i = 0; i < entries.size(); i++) {
+            OtpEntry e = entries.get(i);
+            ProfileOtpChallenge c = challenges.get(i);
+            if (passwordEncoder.matches(e.submittedOtp().trim(), c.getOtpHash())) {
+                continue;
+            }
+            c.setAttempts(c.getAttempts() + 1);
+            int left = MAX_ATTEMPTS - c.getAttempts();
+            if (left <= 0) {
+                repository.delete(c);
+                exhausted = true;
+                wrong.add(e.label() + " (no attempts left)");
+            } else {
+                repository.save(c);
+                wrong.add(e.label() + " (" + left + (left == 1 ? " attempt" : " attempts") + " left)");
+            }
+        }
+        if (!wrong.isEmpty()) {
+            String text = "Incorrect OTP for your " + String.join(", ", wrong) + ".";
+            if (exhausted) {
+                throw new IllegalStateException(text + " Please resend the OTPs.");
+            }
+            throw new IllegalArgumentException(text + " Your correct OTPs are still valid.");
+        }
+
+        // 3) All correct: only now are they used up.
+        LocalDateTime now = LocalDateTime.now();
+        for (ProfileOtpChallenge c : challenges) {
+            c.setVerifiedAt(now);
+            repository.save(c);
+        }
     }
 }

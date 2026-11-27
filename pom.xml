@@ -101,6 +101,14 @@
 			<artifactId>flyway-mysql</artifactId>
 		</dependency>
 
+		<!-- Resilience4j RateLimiter: per-user / per-IP request limits (filter/RateLimitFilter).
+		     Plain library (no Spring Boot starter), so it works with any Spring Boot version. -->
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-ratelimiter</artifactId>
+			<version>2.4.0</version>
+		</dependency>
+
 		<!-- MySQL Connector/J -->
 		<dependency>
 			<groupId>com.mysql</groupId>

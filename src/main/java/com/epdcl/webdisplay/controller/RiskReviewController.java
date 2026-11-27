@@ -53,18 +53,26 @@ public class RiskReviewController {
         return ResponseEntity.ok(service.decide(id, true, note(body), manager(session), request));
     }
 
+    @GetMapping("/refused-attempts")
+    public ResponseEntity<List<Map<String, Object>>> refused(HttpSession session) {
+        manager(session);
+        return ResponseEntity.ok(service.refusedAttempts());
+    }
+
     @GetMapping("/frozen-accounts")
     public ResponseEntity<List<Map<String, Object>>> frozen(HttpSession session) {
         manager(session);
         return ResponseEntity.ok(service.frozenAccounts());
     }
 
-    @PostMapping("/frozen-accounts/{accountId}/unfreeze")
-    public ResponseEntity<Map<String, Object>> unfreeze(@PathVariable Long accountId,
-                                                        @RequestBody(required = false) Map<String, Object> body,
+    /** Body: {"accountNumber": "...", "note": "how the customer was verified"} */
+    @PostMapping("/frozen-accounts/unfreeze")
+    public ResponseEntity<Map<String, Object>> unfreeze(@RequestBody(required = false) Map<String, Object> body,
                                                         HttpSession session, HttpServletRequest request) {
-        service.unfreeze(accountId, note(body), manager(session), request);
-        return ResponseEntity.ok(Map.of("message", "Outgoing transfers restored."));
+        User manager = manager(session);
+        Object number = body == null ? null : body.get("accountNumber");
+        service.unfreeze(number == null ? null : number.toString(), note(body), manager, request);
+        return ResponseEntity.ok(Map.of("message", "Outgoing transfers restored on account " + number + "."));
     }
 
     private static String note(Map<String, Object> body) {

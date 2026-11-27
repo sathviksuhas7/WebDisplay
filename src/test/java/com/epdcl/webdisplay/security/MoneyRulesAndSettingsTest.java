@@ -68,8 +68,11 @@ class MoneyRulesAndSettingsTest {
         assertEquals(List.of("NEW_RECIPIENT_HIGH_VALUE"), codes(TransferRules.assess(signals("10000", "900000", true, 0, 400, false))));
         assertEquals(List.of(), codes(TransferRules.assess(signals("9999.99", "900000", true, 0, 400, false))));
 
-        assertEquals(List.of("RAPID_TRANSFERS"), codes(TransferRules.assess(signals("100", "900000", false, 2, 400, false))));
-        assertEquals(List.of(), codes(TransferRules.assess(signals("100", "900000", false, 1, 400, false))));
+        Assessment rapid = TransferRules.assess(signals("100", "900000", false, 2, 400, false));
+        assertEquals(List.of("RAPID_TRANSFERS"), codes(rapid));
+        assertTrue(rapid.flagged(), "the 3rd transfer within 10 minutes is flagged on its own, even if small");
+        assertEquals(List.of(), codes(TransferRules.assess(signals("100", "900000", false, 1, 400, false))),
+                "two transfers are normal");
 
         assertEquals(List.of("EMPTIES_ACCOUNT"), codes(TransferRules.assess(signals("9000", "10000", false, 0, 400, false))));
         assertEquals(List.of(), codes(TransferRules.assess(signals("900", "1000", false, 0, 400, false))),
@@ -84,9 +87,9 @@ class MoneyRulesAndSettingsTest {
         Assessment a = TransferRules.assess(signals("12000", "12500", true, 0, 400, false));
         assertEquals(45, a.score());
         assertFalse(a.flagged(), "new recipient + empties account alone: 45 < 50");
-        Assessment b = TransferRules.assess(signals("12000", "12500", true, 2, 400, false));
-        assertTrue(b.flagged());
-        assertTrue(b.reasonsText().contains("RAPID_TRANSFERS (+25)"));
+        Assessment b = TransferRules.assess(signals("12000", "12500", true, 0, 400, true));
+        assertTrue(b.flagged(), "adding a recent phone/e-mail change crosses 50");
+        assertTrue(b.reasonsText().contains("AFTER_SECURITY_CHANGE (+30)"));
     }
 
     @Test

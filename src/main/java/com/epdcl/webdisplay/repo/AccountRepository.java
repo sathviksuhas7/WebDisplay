@@ -50,4 +50,8 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     @Query("UPDATE Account a SET a.transfersFrozen = false, a.frozenReason = NULL, a.frozenAt = NULL, "
             + "a.version = a.version + 1 WHERE a.id = :accountId AND a.transfersFrozen = true")
     int unfreeze(@Param("accountId") Long accountId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Account a SET a.frozenReason = :reason WHERE a.id = :accountId AND a.transfersFrozen = true")
+    int updateFrozenReason(@Param("accountId") Long accountId, @Param("reason") String reason);
 }

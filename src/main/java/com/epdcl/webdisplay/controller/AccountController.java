@@ -243,7 +243,14 @@ public class AccountController {
         String challengeId = text(request.get("otpChallengeId"));
         String otp = text(request.get("otp"));
         if (challengeId != null && otp != null) {
-            transferOtpService.verify(user.getId(), challengeId, otp, binding);
+            try {
+                transferOtpService.verify(user.getId(), challengeId, otp, binding);
+            } catch (TransferException wrongCode) {
+                auditService.recordActivity(user, "TRANSFER_OTP_FAILED",
+                        wrongCode.getMessage() + " (transfer of " + amount.toPlainString() + " to account "
+                                + mask(recipientAccountNumber) + ")", httpRequest);
+                throw wrongCode;
+            }
         } else {
             challengeId = null;
         }
@@ -253,6 +260,13 @@ public class AccountController {
             result = accountService.transfer(new AccountService.TransferCommand(
                     id, customer.getCustomerId(), user.getId(), recipientAccountId,
                     recipientAccountNumber, amount, idempotencyKey, challengeId));
+        } catch (TransferException refused) {
+            // No money moved. Recorded so the customer (Security Center) and the bank
+            // manager (Risk Review > Refused attempts) can see blocked attempts too.
+            auditService.recordActivity(user, "TRANSFER_REFUSED",
+                    refused.getCode() + ": " + refused.getMessage() + " (transfer of " + amount.toPlainString()
+                            + " to account " + mask(recipientAccountNumber) + ")", httpRequest);
+            throw refused;
         } catch (TransferOtpRequiredException needsCode) {
             String destination = customer.getPhone() != null && !customer.getPhone().isBlank()
                     ? customer.getPhone() : user.getEmail();

@@ -103,4 +103,17 @@ class TransferEndpointTest {
                 "amount", "12")), null).getStatusCode().value());
         assertFalse(w.audit.all().stream().anyMatch(a -> a.getAction().equals("TRANSFER_SENT")));
     }
+
+    @Test
+    void refusedTransfersAndWrongCodesAreRecorded() {
+        w.paidBefore(w.raviAcc, w.sitaAcc);
+        w.settings.update(Map.of("perTransferLimit", "100", "dailyLimit", "200", "otpThreshold", "150"));
+        HttpSession session = signedInRavi();
+        TransferException e = assertThrows(TransferException.class, () -> put(session,
+                new HashMap<>(Map.of("recipientAccountNumber", "DC2511250200", "amount", "150")), "refused-0001"));
+        assertEquals("PER_TRANSFER_LIMIT", e.getCode());
+        assertTrue(w.audit.all().stream().anyMatch(a -> a.getAction().equals("TRANSFER_REFUSED")
+                && a.getDetails().startsWith("PER_TRANSFER_LIMIT:")));
+        assertEquals("50000.00", w.raviAcc.getBalance().toPlainString());
+    }
 }

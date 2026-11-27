@@ -1,6 +1,7 @@
 
 package com.epdcl.webdisplay.controller;
 
+import java.util.List;
 import com.epdcl.webdisplay.entity.Customer;
 import com.epdcl.webdisplay.entity.ProfileOtpChallenge;
 import com.epdcl.webdisplay.entity.User;
@@ -149,11 +150,10 @@ public class CustomerProfileVerificationController {
         validateChallenge(user.getId(), newChallengeId,
                 "PHONE_NEW", "SMS", newPhone);
 
-        otpService.verifyOtp(
-                user.getId(), oldChallengeId, request.get("oldOtp"));
-
-        otpService.verifyOtp(
-                user.getId(), newChallengeId, request.get("newOtp"));
+        // Both codes are checked together; neither is used up unless both are right.
+        otpService.verifyAll(user.getId(), List.of(
+                new ProfileOtpService.OtpEntry("current phone number", oldChallengeId, request.get("oldOtp")),
+                new ProfileOtpService.OtpEntry("new phone number", newChallengeId, request.get("newOtp"))));
 
         customer.setPhone(newPhone);
         customerRepository.save(customer);
@@ -254,14 +254,11 @@ public class CustomerProfileVerificationController {
         validateChallenge(user.getId(), phoneId,
                 "EMAIL_PHONE", "SMS", customer.getPhone());
 
-        otpService.verifyOtp(
-                user.getId(), oldId, request.get("oldEmailOtp"));
-
-        otpService.verifyOtp(
-                user.getId(), newId, request.get("newEmailOtp"));
-
-        otpService.verifyOtp(
-                user.getId(), phoneId, request.get("phoneOtp"));
+        // All three codes are checked together; none is used up unless all are right.
+        otpService.verifyAll(user.getId(), List.of(
+                new ProfileOtpService.OtpEntry("current e-mail", oldId, request.get("oldEmailOtp")),
+                new ProfileOtpService.OtpEntry("new e-mail", newId, request.get("newEmailOtp")),
+                new ProfileOtpService.OtpEntry("registered phone", phoneId, request.get("phoneOtp"))));
 
         user.setEmail(newEmail);
         userRepository.save(user);

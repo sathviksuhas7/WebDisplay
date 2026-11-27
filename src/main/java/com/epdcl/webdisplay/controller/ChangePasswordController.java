@@ -1,6 +1,7 @@
 
 package com.epdcl.webdisplay.controller;
 
+import com.epdcl.webdisplay.service.security.login.LoginProtectionService;
 import com.epdcl.webdisplay.audit.AuditService;
 import jakarta.servlet.http.HttpServletRequest;
 import com.epdcl.webdisplay.entity.User;
@@ -21,15 +22,18 @@ public class ChangePasswordController {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final LoginProtectionService loginProtection;
 
     public ChangePasswordController(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            AuditService auditService) {
+            AuditService auditService,
+            LoginProtectionService loginProtection) {
 
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.loginProtection = loginProtection;
     }
 
     @GetMapping("/change-password")
@@ -80,8 +84,29 @@ public class ChangePasswordController {
                 || !passwordEncoder.matches(
                 currentPassword, user.getPassword())) {
 
-            model.addAttribute("error",
-                    "Your current password is incorrect.");
+            // Wrong current password counts towards the same lockout as the sign-in
+            // page: someone holding a session (stolen cookie, unattended computer)
+            // must not be able to keep guessing the password here.
+            auditService.recordLoginEvent(user, user.getUsername(), "PASSWORD_CONFIRM_FAILED",
+                    "Wrong current password entered on the change-password page.", request);
+            LoginProtectionService.Status status;
+            try {
+                status = loginProtection.recordFailure(user.getUsername(), request);
+            } catch (RuntimeException ex) {
+                status = LoginProtectionService.Status.open(0);
+            }
+            if (status.locked()) {
+                session.invalidate();
+                HttpSession fresh = request.getSession(true);
+                fresh.setAttribute("loginError", LoginController.lockedMessage(status.minutesRemaining()));
+                fresh.setAttribute("loginUsername", user.getUsername());
+                return "redirect:/login?locked=true";
+            }
+            String left = status.attemptsLeft() > 0 && status.attemptsLeft() <= 2
+                    ? " " + status.attemptsLeft() + (status.attemptsLeft() == 1 ? " attempt" : " attempts")
+                      + " left before you are signed out."
+                    : "";
+            model.addAttribute("error", "Your current password is incorrect." + left);
 
             return "change-password";
         }
@@ -105,6 +130,12 @@ public class ChangePasswordController {
                     "Your new password must be different from your current password.");
 
             return "change-password";
+        }
+
+        try {
+            loginProtection.recordSuccess(user.getUsername());
+        } catch (RuntimeException ignored) {
+            // the counter is only a protection; never block a successful change
         }
 
         user.setPassword(passwordEncoder.encode(newPassword));

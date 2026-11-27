@@ -268,6 +268,19 @@ class TransferProtectionTest {
     }
 
     @Test
+    void thirdTransferWithinTenMinutesIsFlaggedEvenWhenSmall() {
+        w.paidBefore(w.raviAcc, w.sitaAcc);
+        w.service.transfer(w.cmd("100.00", "rapid-0001", null));
+        w.service.transfer(w.cmd("100.00", "rapid-0002", null));
+        assertTrue(w.reviews.rows.isEmpty(), "two transfers are normal");
+        TransferResult third = w.service.transfer(w.cmd("100.00", "rapid-0003", null));
+        assertEquals(1, w.reviews.rows.size());
+        TransferReview review = w.reviews.all().get(0);
+        assertEquals(third.referenceNumber(), review.getReferenceNumber());
+        assertTrue(review.getReasons().startsWith("RAPID_TRANSFERS (+50): Transfer number 3"), review.getReasons());
+    }
+
+    @Test
     void ordinaryTransfersAreNotFlagged() {
         w.paidBefore(w.raviAcc, w.sitaAcc);
         w.service.transfer(w.cmd("2500.00", "k-000050", null));

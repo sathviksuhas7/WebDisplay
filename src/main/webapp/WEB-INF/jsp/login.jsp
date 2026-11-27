@@ -104,6 +104,15 @@
 </div>
 
 <script>
+    // A new sign-in always starts on each dashboard's first tab: forget the tab
+    // remembered from the previous sign-in in this browser tab.
+    try {
+        for (var i = sessionStorage.length - 1; i >= 0; i--) {
+            var k = sessionStorage.key(i);
+            if (k && k.indexOf("webdisplay.tab.") === 0) sessionStorage.removeItem(k);
+        }
+    } catch (e) { /* storage unavailable: nothing to forget */ }
+
     (function () {
         "use strict";
 

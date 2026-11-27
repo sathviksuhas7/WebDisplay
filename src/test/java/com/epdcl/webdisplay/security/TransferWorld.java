@@ -108,6 +108,12 @@ class TransferWorld {
                     x.setFrozenAt((LocalDateTime) a[2]);
                     return 1;
                 })
+                .on("updateFrozenReason", a -> {
+                    Account x = accounts.rows.get(a[0]);
+                    if (x == null || !x.isTransfersFrozen()) return 0;
+                    x.setFrozenReason((String) a[1]);
+                    return 1;
+                })
                 .on("unfreeze", a -> {
                     Account x = accounts.rows.get(a[0]);
                     if (x == null || !x.isTransfersFrozen()) return 0;
@@ -140,6 +146,9 @@ class TransferWorld {
                 .on("findTop30ByUsernameIgnoreCaseAndActionInOrderByCreatedAtDesc", a -> audit.all().stream()
                         .filter(l -> l.getUsername().equalsIgnoreCase((String) a[0]) && ((Collection<?>) a[1]).contains(l.getAction()))
                         .sorted((x, y) -> y.getCreatedAt().compareTo(x.getCreatedAt())).limit(30).toList())
+                .on("findTop100ByActionInAndCreatedAtAfterOrderByCreatedAtDesc", a -> audit.all().stream()
+                        .filter(l -> ((Collection<?>) a[0]).contains(l.getAction()) && l.getCreatedAt().isAfter((LocalDateTime) a[1]))
+                        .sorted((x, y) -> y.getCreatedAt().compareTo(x.getCreatedAt())).limit(100).toList())
                 .on("countByUsernameIgnoreCaseAndActionInAndCreatedAtAfter", a -> audit.all().stream()
                         .filter(l -> l.getUsername().equalsIgnoreCase((String) a[0]) && ((Collection<?>) a[1]).contains(l.getAction())
                                 && l.getCreatedAt().isAfter((LocalDateTime) a[2])).count());

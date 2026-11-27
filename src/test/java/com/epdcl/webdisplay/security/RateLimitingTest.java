@@ -3,9 +3,9 @@ package com.epdcl.webdisplay.security;
 import com.epdcl.webdisplay.entity.Role;
 import com.epdcl.webdisplay.entity.User;
 import com.epdcl.webdisplay.filter.RateLimitFilterAccess;
-import com.epdcl.webdisplay.service.security.ratelimit.TokenBucketRateLimiter;
-import com.epdcl.webdisplay.service.security.ratelimit.TokenBucketRateLimiter.Decision;
-import com.epdcl.webdisplay.service.security.ratelimit.TokenBucketRateLimiter.Rule;
+import com.epdcl.webdisplay.service.security.ratelimit.ClientRateLimiter;
+import com.epdcl.webdisplay.service.security.ratelimit.ClientRateLimiter.Decision;
+import com.epdcl.webdisplay.service.security.ratelimit.ClientRateLimiter.Rule;
 import com.epdcl.webdisplay.testsupport.Fakes;
 
 import jakarta.servlet.FilterChain;
@@ -13,91 +13,92 @@ import jakarta.servlet.http.HttpSession;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RateLimitingTest {
 
-    private static final long SECOND = 1_000_000_000L;
-
     @Test
-    void burstIsAllowedThenRequestsAreRefusedWithRetryAfter() {
-        AtomicLong clock = new AtomicLong();
-        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(clock::get, 1000);
-        Rule rule = new Rule("t", 3, 6); // 3 at once, then one every 10 s
+    void limitIsEnforcedThenRefillsAfterThePeriod() throws Exception {
+        ClientRateLimiter limiter = new ClientRateLimiter(1000);
+        Rule rule = new Rule("t", 3, Duration.ofMillis(600));
 
         for (int i = 0; i < 3; i++) {
-            assertTrue(limiter.tryConsume(rule, "a").allowed(), "burst request " + (i + 1));
+            assertTrue(limiter.tryAcquire(rule, "a").allowed(), "request " + (i + 1));
         }
-        Decision refused = limiter.tryConsume(rule, "a");
+        Decision refused = limiter.tryAcquire(rule, "a");
         assertFalse(refused.allowed());
-        assertEquals(10, refused.retryAfterSeconds());
+        assertEquals(1, refused.retryAfterSeconds(), "short wait is rounded up to 1 second");
 
-        clock.addAndGet(9 * SECOND);
-        assertFalse(limiter.tryConsume(rule, "a").allowed(), "not refilled yet after 9 s");
-        clock.addAndGet(SECOND + 1);
-        assertTrue(limiter.tryConsume(rule, "a").allowed(), "one token after 10 s");
-        assertFalse(limiter.tryConsume(rule, "a").allowed());
+        Thread.sleep(1300); // past the next refresh, whatever the cycle phase
+        assertTrue(limiter.tryAcquire(rule, "a").allowed(), "allowed again after the period");
     }
 
     @Test
-    void clientsAndRulesHaveSeparateBuckets() {
-        AtomicLong clock = new AtomicLong();
-        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(clock::get, 1000);
-        Rule login = new Rule("login", 1, 1);
-        Rule api = new Rule("api", 1, 1);
-        assertTrue(limiter.tryConsume(login, "ip:1").allowed());
-        assertFalse(limiter.tryConsume(login, "ip:1").allowed());
-        assertTrue(limiter.tryConsume(login, "ip:2").allowed(), "another client is not affected");
-        assertTrue(limiter.tryConsume(api, "ip:1").allowed(), "another rule is not affected");
+    void retryAfterReflectsTheRemainingPeriod() {
+        ClientRateLimiter limiter = new ClientRateLimiter(1000);
+        Rule rule = new Rule("t", 1, Duration.ofMinutes(1));
+        assertTrue(limiter.tryAcquire(rule, "a").allowed());
+        Decision refused = limiter.tryAcquire(rule, "a");
+        assertFalse(refused.allowed());
+        assertTrue(refused.retryAfterSeconds() >= 1 && refused.retryAfterSeconds() <= 60, "" + refused.retryAfterSeconds());
     }
 
     @Test
-    void refillNeverExceedsCapacity() {
-        AtomicLong clock = new AtomicLong();
-        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(clock::get, 1000);
-        Rule rule = new Rule("t", 2, 60);
-        limiter.tryConsume(rule, "a");
-        clock.addAndGet(3600 * SECOND); // an hour idle
-        assertTrue(limiter.tryConsume(rule, "a").allowed());
-        assertTrue(limiter.tryConsume(rule, "a").allowed());
-        assertFalse(limiter.tryConsume(rule, "a").allowed(), "still only 2 after a long idle time");
+    void clientsAndRulesHaveSeparateLimits() {
+        ClientRateLimiter limiter = new ClientRateLimiter(1000);
+        Rule login = new Rule("login", 1, Duration.ofMinutes(1));
+        Rule api = new Rule("api", 1, Duration.ofMinutes(1));
+        assertTrue(limiter.tryAcquire(login, "ip:1").allowed());
+        assertFalse(limiter.tryAcquire(login, "ip:1").allowed());
+        assertTrue(limiter.tryAcquire(login, "ip:2").allowed(), "another client is not affected");
+        assertTrue(limiter.tryAcquire(api, "ip:1").allowed(), "another rule is not affected");
     }
 
     @Test
     void memoryStaysBoundedWhenAttackerRotatesAddresses() {
-        AtomicLong clock = new AtomicLong();
-        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(clock::get, 100);
-        Rule rule = new Rule("t", 5, 5);
+        ClientRateLimiter limiter = new ClientRateLimiter(100);
+        Rule rule = new Rule("t", 5, Duration.ofMinutes(1));
         for (int i = 0; i < 10_000; i++) {
-            clock.addAndGet(1000);
-            limiter.tryConsume(rule, "ip:" + i);
+            limiter.tryAcquire(rule, "ip:" + i);
         }
-        assertTrue(limiter.size() <= 100, "buckets: " + limiter.size());
+        assertTrue(limiter.size() <= 100, "limiters kept: " + limiter.size());
     }
 
     @Test
-    void concurrentRequestsNeverGetMoreThanCapacity() throws Exception {
-        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(() -> 0L, 1000);
-        Rule rule = new Rule("t", 50, 1);
+    void concurrentRequestsNeverGetMoreThanTheLimit() throws Exception {
+        ClientRateLimiter limiter = new ClientRateLimiter(1000);
+        Rule rule = new Rule("t", 50, Duration.ofMinutes(5));
         AtomicInteger allowed = new AtomicInteger();
         Thread[] threads = new Thread[8];
         for (int t = 0; t < threads.length; t++) {
             threads[t] = new Thread(() -> {
                 for (int i = 0; i < 100; i++) {
-                    if (limiter.tryConsume(rule, "same").allowed()) allowed.incrementAndGet();
+                    if (limiter.tryAcquire(rule, "same").allowed()) allowed.incrementAndGet();
                 }
             });
             threads[t].start();
         }
         for (Thread t : threads) t.join();
         assertEquals(50, allowed.get());
+    }
+
+    @Test
+    void limitsCanBeConfiguredInProperties() {
+        Rule r = RateLimitFilterAccess.parse("login", "5/30s");
+        assertEquals(5, r.limit());
+        assertEquals(Duration.ofSeconds(30), r.period());
+        assertEquals(Duration.ofHours(1), RateLimitFilterAccess.parse("api", " 100 / 1h ").period());
+        assertThrows(IllegalArgumentException.class, () -> RateLimitFilterAccess.parse("login", "ten"));
+        assertThrows(IllegalArgumentException.class, () -> RateLimitFilterAccess.parse("login", "10/5d"));
+        assertThrows(IllegalArgumentException.class, () -> RateLimitFilterAccess.parse("login", "0/1m"));
     }
 
     @Test
@@ -154,7 +155,7 @@ class RateLimitingTest {
         FilterChain chain = (req, res) -> { };
 
         Fakes.Response r = null;
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 7; i++) {
             r = new Fakes.Response();
             filter.doFilter(Fakes.request("PUT", "/api/accounts/1/transfer", "10.0.0.1", alice, Map.of(), Map.of()),
                     r.proxy, chain);

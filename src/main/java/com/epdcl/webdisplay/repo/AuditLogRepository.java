@@ -48,4 +48,8 @@ public interface AuditLogRepository
 
     long countByUsernameIgnoreCaseAndActionInAndCreatedAtAfter(
             String username, Collection<String> actions, LocalDateTime after);
+
+    /** Recent events of some kinds, newest first (e.g. refused transfers for the risk review). */
+    List<AuditLog> findTop100ByActionInAndCreatedAtAfterOrderByCreatedAtDesc(
+            Collection<String> actions, LocalDateTime after);
 }

@@ -1,9 +1,9 @@
 package com.epdcl.webdisplay.filter;
 
 import com.epdcl.webdisplay.entity.User;
-import com.epdcl.webdisplay.service.security.ratelimit.TokenBucketRateLimiter;
-import com.epdcl.webdisplay.service.security.ratelimit.TokenBucketRateLimiter.Decision;
-import com.epdcl.webdisplay.service.security.ratelimit.TokenBucketRateLimiter.Rule;
+import com.epdcl.webdisplay.service.security.ratelimit.ClientRateLimiter;
+import com.epdcl.webdisplay.service.security.ratelimit.ClientRateLimiter.Decision;
+import com.epdcl.webdisplay.service.security.ratelimit.ClientRateLimiter.Rule;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
@@ -18,17 +18,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Rate limiting for the whole application. Runs before the login/session
- * filter, so floods are turned away before any database work is done.
+ * Rate limiting for the whole application, using Resilience4j RateLimiter
+ * (see ClientRateLimiter). Runs before the login/session filter, so floods are
+ * turned away before any database work is done.
  *
  * Each request is matched against the FIRST rule that applies. Signed-in users
  * are limited per user (so one office IP shared by many customers is not
@@ -43,20 +46,23 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final Logger log = LogManager.getLogger("RATE_LIMIT");
 
-    // Password guessing: about one attempt every 6 seconds per IP, bursts of 10.
-    static final Rule LOGIN = new Rule("login", 10, 10);
+    // Defaults; each can be changed in application.properties, e.g.
+    //   app.ratelimit.login=10/1m   (10 requests per minute)
+    // Password guessing (per IP address).
+    static final Rule LOGIN = new Rule("login", 10, Duration.ofMinutes(1));
     // OTP requests: each one sends an SMS/e-mail, so keep it tight.
-    static final Rule OTP_SEND = new Rule("otp-send", 5, 3);
+    static final Rule OTP_SEND = new Rule("otp-send", 3, Duration.ofMinutes(1));
     // Money transfers (also covers OTP issue for transfers).
-    static final Rule TRANSFER = new Rule("transfer", 8, 6);
+    static final Rule TRANSFER = new Rule("transfer", 6, Duration.ofMinutes(1));
     // Recipient lookups reveal account holder names: stop enumeration.
-    static final Rule RECIPIENT_LOOKUP = new Rule("recipient-lookup", 15, 10);
+    static final Rule RECIPIENT_LOOKUP = new Rule("recipient-lookup", 10, Duration.ofMinutes(1));
     // "This wasn't me" reports raise a ticket each time.
-    static final Rule SECURITY_REPORT = new Rule("security-report", 3, 1);
+    static final Rule SECURITY_REPORT = new Rule("security-report", 3, Duration.ofMinutes(10));
     // Everything else under /api.
-    static final Rule API = new Rule("api", 120, 240);
+    static final Rule API = new Rule("api", 240, Duration.ofMinutes(1));
 
-    private final TokenBucketRateLimiter limiter;
+    private final ClientRateLimiter limiter;
+    private final Rule login, otpSend, transfer, recipientLookup, securityReport, api;
     private final boolean enabled;
     private final boolean trustForwardedFor;
     // Log the first rejection per client and rule each minute, not every one.
@@ -65,14 +71,53 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Autowired
     public RateLimitFilter(
             @Value("${app.ratelimit.enabled:true}") boolean enabled,
-            @Value("${app.ratelimit.trust-forwarded-for:false}") boolean trustForwardedFor) {
-        this(new TokenBucketRateLimiter(), enabled, trustForwardedFor);
+            @Value("${app.ratelimit.trust-forwarded-for:false}") boolean trustForwardedFor,
+            Environment env) {
+        this(new ClientRateLimiter(), enabled, trustForwardedFor, env);
     }
 
-    RateLimitFilter(TokenBucketRateLimiter limiter, boolean enabled, boolean trustForwardedFor) {
+    RateLimitFilter(ClientRateLimiter limiter, boolean enabled, boolean trustForwardedFor) {
+        this(limiter, enabled, trustForwardedFor, null);
+    }
+
+    RateLimitFilter(ClientRateLimiter limiter, boolean enabled, boolean trustForwardedFor, Environment env) {
         this.limiter = limiter;
         this.enabled = enabled;
         this.trustForwardedFor = trustForwardedFor;
+        this.login = configured(env, LOGIN);
+        this.otpSend = configured(env, OTP_SEND);
+        this.transfer = configured(env, TRANSFER);
+        this.recipientLookup = configured(env, RECIPIENT_LOOKUP);
+        this.securityReport = configured(env, SECURITY_REPORT);
+        this.api = configured(env, API);
+        log.info("Rate limits: login {}, otp-send {}, transfer {}, recipient-lookup {}, security-report {}, api {}",
+                login.describe(), otpSend.describe(), transfer.describe(), recipientLookup.describe(),
+                securityReport.describe(), api.describe());
+    }
+
+    /** Reads "app.ratelimit.<name>=<limit>/<period>" (period like 30s, 1m, 10m, 1h); default if absent. */
+    static Rule configured(Environment env, Rule fallback) {
+        String text = env == null ? null : env.getProperty("app.ratelimit." + fallback.name());
+        return text == null || text.isBlank() ? fallback : parse(fallback.name(), text);
+    }
+
+    static Rule parse(String name, String text) {
+        String t = text.trim().toLowerCase();
+        int slash = t.indexOf('/');
+        if (slash <= 0 || slash == t.length() - 1) {
+            throw new IllegalArgumentException("app.ratelimit." + name + " must look like 10/1m, got: " + text);
+        }
+        int limit = Integer.parseInt(t.substring(0, slash).trim());
+        String p = t.substring(slash + 1).trim();
+        char unit = p.charAt(p.length() - 1);
+        long amount = Long.parseLong(p.substring(0, p.length() - 1));
+        Duration period = switch (unit) {
+            case 's' -> Duration.ofSeconds(amount);
+            case 'm' -> Duration.ofMinutes(amount);
+            case 'h' -> Duration.ofHours(amount);
+            default -> throw new IllegalArgumentException("app.ratelimit." + name + ": use s, m or h, got: " + text);
+        };
+        return new Rule(name, limit, period);
     }
 
     @Override
@@ -80,31 +125,44 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return !enabled || request.getDispatcherType() != DispatcherType.REQUEST;
     }
 
-    /** Which rule applies to this request, or null for none (static files, pages). */
-    static Rule ruleFor(String method, String path) {
+    /** Which kind of request this is ("login", "api", ...), or null for none (static files, pages). */
+    static String ruleName(String method, String path) {
         boolean post = "POST".equalsIgnoreCase(method);
         if (post && (path.equals("/login") || path.equals("/change-password"))) {
-            return LOGIN;
+            return LOGIN.name();
         }
         if (!path.startsWith("/api/")) {
             return null;
         }
         if (post && (path.endsWith("/request-otp") || path.endsWith("/otp/send"))) {
-            return OTP_SEND;
+            return OTP_SEND.name();
         }
         if (path.matches("/api/accounts/[^/]+/transfer")) {
-            return TRANSFER;
+            return TRANSFER.name();
         }
         if (path.startsWith("/api/accounts/recipient/")) {
-            return RECIPIENT_LOOKUP;
+            return RECIPIENT_LOOKUP.name();
         }
         if (post && path.equals("/api/customer/security/not-me")) {
-            return SECURITY_REPORT;
+            return SECURITY_REPORT.name();
         }
         if (path.equals("/api/session/heartbeat")) {
             return null; // every open tab polls this; it is already cheap
         }
-        return API;
+        return API.name();
+    }
+
+    Rule ruleFor(String method, String path) {
+        String name = ruleName(method, path);
+        if (name == null) return null;
+        return switch (name) {
+            case "login" -> login;
+            case "otp-send" -> otpSend;
+            case "transfer" -> transfer;
+            case "recipient-lookup" -> recipientLookup;
+            case "security-report" -> securityReport;
+            default -> api;
+        };
     }
 
     @Override
@@ -119,7 +177,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         String client = clientKey(request, rule);
-        Decision decision = limiter.tryConsume(rule, client);
+        Decision decision = limiter.tryAcquire(rule, client);
         response.setHeader("RateLimit-Remaining", String.valueOf(decision.remaining()));
         if (decision.allowed()) {
             chain.doFilter(request, response);
@@ -156,7 +214,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private String clientKey(HttpServletRequest request, Rule rule) {
         // Login attempts are always counted per IP: there is no user yet, and a
         // signed-in session must not give a script a fresh allowance.
-        if (rule != LOGIN) {
+        if (rule != login) {
             HttpSession session = request.getSession(false);
             if (session != null && session.getAttribute("loggedInUser") instanceof User user && user.getId() != null) {
                 return "user:" + user.getId();
@@ -201,7 +259,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     /** Rules in matching order (used by tests and documentation). */
-    static List<Rule> rules() {
-        return List.of(LOGIN, OTP_SEND, TRANSFER, RECIPIENT_LOOKUP, SECURITY_REPORT, API);
+    List<Rule> rules() {
+        return List.of(login, otpSend, transfer, recipientLookup, securityReport, api);
     }
 }

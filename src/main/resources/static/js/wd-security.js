@@ -56,10 +56,25 @@
         return (typeof res.data === "string" && res.data.length < 300 && res.data) || ("Request failed (" + res.status + ")");
     }
 
+    // Shows a status line. The element keeps its own base class; only ok/err change.
+    // (An earlier version rewrote the class and, on the second message, picked up the
+    // admin page's hidden ".message" style, so every other message disappeared.)
     function setMsg(el, text, ok) {
         if (!el) return;
+        if (!el.hasAttribute("data-base-class")) {
+            el.setAttribute("data-base-class",
+                el.className.replace(/\b(ok|err|wd-flash)\b/g, " ").replace(/\s+/g, " ").trim() || "wd-msg");
+        }
         el.textContent = text || "";
-        el.className = (el.className.indexOf("message") >= 0 ? "message " : "wd-msg ") + (text ? (ok ? "ok success-message" : "err error-message") : "");
+        el.className = el.getAttribute("data-base-class") + (text ? (ok ? " ok" : " err") : "");
+        if (text) {
+            void el.offsetWidth;            // restart the highlight even if the text is the same
+            el.classList.add("wd-flash");
+        }
+    }
+
+    function clock() {
+        return new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     }
 
     function newKey() {
@@ -353,6 +368,20 @@
         if (res.ok) { loadRiskReviews(); loadFrozen(); }
     }
 
+    async function loadRefused() {
+        var list = $("refusedAttemptsList");
+        if (!list) return;
+        var res = await call(API + "/risk/refused-attempts");
+        if (!res.ok) { list.innerHTML = '<p class="empty">' + esc(errorText(res)) + '</p>'; return; }
+        if (!res.data.length) { list.innerHTML = '<p class="empty">No refused attempts in the last 24 hours.</p>'; return; }
+        var html = '<table class="wd-table"><thead><tr><th>When</th><th>Customer</th><th>What happened</th><th>IP</th></tr></thead><tbody>';
+        res.data.forEach(function (r) {
+            html += '<tr><td>' + esc(r.when) + '</td><td>' + esc(r.customer) + '</td><td><strong>' + esc(r.kind)
+                + '</strong><br><span class="wd-small">' + esc(r.details) + '</span></td><td>' + esc(r.ip) + '</td></tr>';
+        });
+        list.innerHTML = html + '</tbody></table>';
+    }
+
     async function loadFrozen() {
         var list = $("frozenAccountsList");
         if (!list) return;
@@ -364,17 +393,18 @@
             html += '<tr><td>' + esc(a.accountHolderName) + '<br><span class="wd-small">' + esc(a.accountNumber) + '</span></td>'
                 + '<td>' + esc(a.reason) + '</td><td>' + esc(a.frozenAt) + '</td>'
                 + '<td><div class="wd-inline-form"><input id="unfreezeNote' + esc(a.accountId) + '" maxlength="500" placeholder="How was the customer verified?">'
-                + '<button type="button" data-unfreeze="' + esc(a.accountId) + '">Restore transfers</button></div></td></tr>';
+                + '<button type="button" data-unfreeze="' + esc(a.accountId) + '" data-account-number="' + esc(a.accountNumber)
+                + '">Restore transfers</button></div></td></tr>';
         });
         list.innerHTML = html + '</tbody></table>';
     }
 
-    async function unfreeze(accountId) {
+    async function unfreeze(accountId, accountNumber) {
         var note = $("unfreezeNote" + accountId) ? $("unfreezeNote" + accountId).value.trim() : "";
-        var res = await call(API + "/risk/frozen-accounts/" + encodeURIComponent(accountId) + "/unfreeze", {
-            method: "POST", body: JSON.stringify({ note: note })
+        var res = await call(API + "/risk/frozen-accounts/unfreeze", {
+            method: "POST", body: JSON.stringify({ accountNumber: accountNumber, note: note })
         });
-        setMsg($("frozenMessage"), res.ok ? "Outgoing transfers restored." : errorText(res), res.ok);
+        setMsg($("frozenMessage"), res.ok ? res.data.message : errorText(res), res.ok);
         if (res.ok) loadFrozen();
     }
 
@@ -391,15 +421,42 @@
         });
     }
 
+    var SETTING_LABELS = {
+        "transfer.per_transaction_limit": "Maximum per transfer",
+        "transfer.daily_limit": "Maximum per day",
+        "transfer.otp_threshold": "One-time code from",
+        "transfer.review_threshold": "Staff review from",
+        "login.max_failed_attempts": "Failed sign-ins before lock",
+        "login.lock_minutes": "First lock duration (minutes)"
+    };
+
     async function saveAdminSettings() {
+        var button = $("saveSecuritySettings");
+        var msg = $("securitySettingsMessage");
         var body = {};
         SETTING_FIELDS.forEach(function (f) {
             var input = $("sec_" + f);
             if (input) body[f] = input.value.trim();
         });
-        var res = await call(API + "/admin/security/settings", { method: "PUT", body: JSON.stringify(body) });
-        setMsg($("securitySettingsMessage"), res.ok ? res.data.message : errorText(res), res.ok);
-        if (res.ok) loadAdminSettings();
+        if (button) button.disabled = true;
+        setMsg(msg, "Saving...", true);
+        try {
+            var res = await call(API + "/admin/security/settings", { method: "PUT", body: JSON.stringify(body) });
+            if (!res.ok) {
+                setMsg(msg, "Not saved: " + errorText(res), false);
+                return;
+            }
+            var changes = (res.data.changes || []).map(function (c) {
+                var parts = String(c).split(": ");
+                return (SETTING_LABELS[parts[0]] || parts[0]) + " " + (parts[1] || "").replace("->", "\u2192");
+            });
+            setMsg(msg, changes.length
+                ? "Saved at " + clock() + ". Changed: " + changes.join("; ") + "."
+                : "Nothing changed (the values are the same as before). Checked at " + clock() + ".", true);
+            loadAdminSettings();
+        } finally {
+            if (button) button.disabled = false;
+        }
     }
 
     async function loadLocked() {
@@ -450,7 +507,7 @@
         }
 
         if (dashboard === "bank-manager") {
-            on("riskShowOpen", "click", function () { loadRiskReviews(true); });
+            on("riskShowOpen", "click", function () { loadRiskReviews(true); loadRefused(); });
             on("riskShowClosed", "click", function () { loadRiskReviews(false); });
             on("riskReviewList", "click", function (e) {
                 var b = e.target.closest("button[data-risk]");
@@ -458,10 +515,11 @@
             });
             on("frozenAccountsList", "click", function (e) {
                 var b = e.target.closest("button[data-unfreeze]");
-                if (b) unfreeze(b.getAttribute("data-unfreeze"));
+                if (b) unfreeze(b.getAttribute("data-unfreeze"), b.getAttribute("data-account-number"));
             });
             loadRiskReviews(true);
             loadFrozen();
+            loadRefused();
         }
 
         if (dashboard === "admin") {

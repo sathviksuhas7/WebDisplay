@@ -59,6 +59,7 @@ public class AdminSecurityController {
             audit.recordActivity(admin, "SECURITY_SETTINGS_UPDATED", String.join("; ", changes), request);
         }
         Map<String, Object> out = new LinkedHashMap<>(settings.get().toMap());
+        out.put("changes", changes);
         out.put("message", changes.isEmpty() ? "No changes." : "Security settings saved.");
         return ResponseEntity.ok(out);
     }

@@ -261,6 +261,11 @@
         </div>
         <p id="riskMessage" class="wd-msg" role="status"></p>
         <div id="riskReviewList"><p class="empty">Loading...</p></div>
+
+        <h3 style="margin-top:22px">Refused transfer attempts (last 24 hours)</h3>
+        <p class="muted">No money moved for these: over a limit, not enough balance, account frozen, or a wrong
+            one-time code. Many refusals in a row can mean someone is trying their luck with a customer's account.</p>
+        <div id="refusedAttemptsList"><p class="empty">Loading...</p></div>
     </div>
 
     <!-- FROZEN ACCOUNTS -->

@@ -5,6 +5,7 @@ import com.epdcl.webdisplay.entity.Account;
 import com.epdcl.webdisplay.entity.TransferReview;
 import com.epdcl.webdisplay.entity.User;
 import com.epdcl.webdisplay.repo.AccountRepository;
+import com.epdcl.webdisplay.repo.AuditLogRepository;
 import com.epdcl.webdisplay.repo.TransferReviewRepository;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,16 +31,38 @@ import java.util.Map;
 @Service
 public class TransferReviewService {
 
+    private static final org.apache.logging.log4j.Logger log =
+            org.apache.logging.log4j.LogManager.getLogger("TRANSFER_SECURITY");
+
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH);
 
     private final TransferReviewRepository reviews;
     private final AccountRepository accounts;
     private final AuditService audit;
+    private final AuditLogRepository auditLogs;
 
-    public TransferReviewService(TransferReviewRepository reviews, AccountRepository accounts, AuditService audit) {
+    public TransferReviewService(TransferReviewRepository reviews, AccountRepository accounts, AuditService audit,
+                                 AuditLogRepository auditLogs) {
         this.reviews = reviews;
         this.accounts = accounts;
         this.audit = audit;
+        this.auditLogs = auditLogs;
+    }
+
+    /** Transfers refused in the last 24 hours (limits, frozen, funds, wrong codes): no money moved. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> refusedAttempts() {
+        return auditLogs.findTop100ByActionInAndCreatedAtAfterOrderByCreatedAtDesc(
+                        List.of("TRANSFER_REFUSED", "TRANSFER_OTP_FAILED"), LocalDateTime.now().minusHours(24))
+                .stream().map(a -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("when", a.getCreatedAt() == null ? "-" : a.getCreatedAt().format(WHEN));
+                    m.put("customer", a.getUsername());
+                    m.put("kind", "TRANSFER_OTP_FAILED".equals(a.getAction()) ? "Wrong one-time code" : "Transfer refused");
+                    m.put("details", a.getDetails());
+                    m.put("ip", a.getIpAddress() == null ? "-" : a.getIpAddress());
+                    return m;
+                }).toList();
     }
 
     @Transactional(readOnly = true)
@@ -98,8 +121,12 @@ public class TransferReviewService {
         }).toList();
     }
 
+    /**
+     * Restores outgoing transfers. Identified by account NUMBER (what the manager
+     * sees) and done with a targeted UPDATE, without loading the account entity.
+     */
     @Transactional
-    public void unfreeze(Long accountId, String note, User manager, HttpServletRequest request) {
+    public void unfreeze(String accountNumber, String note, User manager, HttpServletRequest request) {
         String cleanNote = note == null ? "" : note.trim();
         if (cleanNote.length() < 5) {
             throw new IllegalArgumentException("Please note how the customer was verified (at least 5 characters).");
@@ -107,13 +134,18 @@ public class TransferReviewService {
         if (cleanNote.length() > 500) {
             cleanNote = cleanNote.substring(0, 500);
         }
-        Account account = accounts.findById(accountId)
-                .orElseThrow(() -> new IllegalArgumentException("Account not found."));
+        String number = accountNumber == null ? "" : accountNumber.trim();
+        Long accountId = number.isEmpty() ? null : accounts.findIdByAccountNumber(number).orElse(null);
+        if (accountId == null) {
+            log.warn("UNFREEZE_ACCOUNT_NOT_FOUND accountNumber='{}' manager={}", number, manager.getUsername());
+            throw new IllegalArgumentException("No account with number " + number + " was found.");
+        }
         if (accounts.unfreeze(accountId) == 0) {
-            throw new IllegalArgumentException("Outgoing transfers on this account are not frozen.");
+            throw new IllegalArgumentException("Outgoing transfers on account " + number
+                    + " are not frozen (perhaps another manager already restored them). Refresh the list.");
         }
         audit.recordActivity(manager, "TRANSFERS_UNFROZEN",
-                "Outgoing transfers restored on account " + account.getAccountNumber() + ": " + cleanNote, request);
+                "Outgoing transfers restored on account " + number + ": " + cleanNote, request);
     }
 
     static Map<String, Object> toMap(TransferReview r) {

@@ -233,4 +233,71 @@ class LoginLockoutTest {
         assertEquals(0, throttles.rows.get("ravi").getFailedCount());
         assertEquals(5, svc.check("ravi").attemptsLeft());
     }
+
+    @Test
+    void wrongCurrentPasswordOnChangePasswordCountsAndSignsOutAfterFive() {
+        User ravi = new User();
+        ravi.setUsername("ravi");
+        ravi.setRole(Role.CUSTOMER);
+        ravi.setPassword("{fake}secret");
+        ravi.setMustChangePassword(true);
+        users.save(ravi);
+        LoginProtectionService svc = service();
+        org.springframework.security.crypto.password.PasswordEncoder enc =
+                new org.springframework.security.crypto.password.PasswordEncoder() {
+                    public String encode(CharSequence raw) { return "{fake}" + raw; }
+                    public boolean matches(CharSequence raw, String encoded) { return encoded.equals("{fake}" + raw); }
+                };
+        var controller = new com.epdcl.webdisplay.controller.ChangePasswordController(
+                Fakes.repository(UserRepository.class, users), enc, auditService(), svc);
+        java.util.Map<String, Object> model = new java.util.HashMap<>();
+        org.springframework.ui.Model m = Fakes.stub(org.springframework.ui.Model.class,
+                Map.of("addAttribute", a -> { model.put((String) a[0], a[1]); return null; }));
+
+        HttpSession session = Fakes.session();
+        session.setAttribute("loggedInUser", ravi);
+        HttpSession[] fresh = {Fakes.session()};
+        Map<String, java.util.function.Function<Object[], Object>> reqMethods = new java.util.HashMap<>();
+        reqMethods.put("getRemoteAddr", a -> "203.0.113.5");
+        reqMethods.put("getSession", a -> fresh[0]);
+        var req = Fakes.stub(jakarta.servlet.http.HttpServletRequest.class, reqMethods);
+
+        for (int i = 1; i <= 4; i++) {
+            assertEquals("change-password", controller.changePassword("guess" + i, "NewPass123", "NewPass123", session, req, m));
+        }
+        assertEquals("Your current password is incorrect. 1 attempt left before you are signed out.", model.get("error"));
+        String target = controller.changePassword("guess5", "NewPass123", "NewPass123", session, req, m);
+        assertEquals("redirect:/login?locked=true", target, "5th wrong password signs the person out");
+        assertTrue(((String) fresh[0].getAttribute("loginError")).startsWith("Too many failed sign-in attempts"));
+        assertTrue(svc.check("ravi").locked(), "and the username is paused like after failed sign-ins");
+        assertEquals(5, audit.all().stream().filter(a -> a.getAction().equals("PASSWORD_CONFIRM_FAILED")).count());
+        assertEquals("{fake}secret", ravi.getPassword(), "password unchanged");
+    }
+
+    @Test
+    void firstLoginPasswordChangeStillWorksAndResetsTheCounter() {
+        User ravi = new User();
+        ravi.setUsername("ravi");
+        ravi.setRole(Role.CUSTOMER);
+        ravi.setPassword("{fake}secret");
+        ravi.setMustChangePassword(true);
+        users.save(ravi);
+        LoginProtectionService svc = service();
+        org.springframework.security.crypto.password.PasswordEncoder enc =
+                new org.springframework.security.crypto.password.PasswordEncoder() {
+                    public String encode(CharSequence raw) { return "{fake}" + raw; }
+                    public boolean matches(CharSequence raw, String encoded) { return encoded.equals("{fake}" + raw); }
+                };
+        var controller = new com.epdcl.webdisplay.controller.ChangePasswordController(
+                Fakes.repository(UserRepository.class, users), enc, auditService(), svc);
+        org.springframework.ui.Model m = Fakes.stub(org.springframework.ui.Model.class, Map.of());
+        HttpSession session = Fakes.session();
+        session.setAttribute("loggedInUser", ravi);
+        var req = Fakes.request("POST", "/change-password", "10.0.0.1", session, Map.of(), Map.of());
+        controller.changePassword("typo", "NewPass123", "NewPass123", session, req, m);
+        assertEquals("redirect:/customer/dashboard",
+                controller.changePassword("secret", "NewPass123", "NewPass123", session, req, m));
+        assertEquals(5, svc.check("ravi").attemptsLeft(), "counter reset after the successful change");
+        assertTrue(audit.all().stream().anyMatch(a -> a.getAction().equals("PASSWORD_CHANGED")));
+    }
 }

@@ -63,6 +63,9 @@ public final class TransferRules {
     /** Score at or above which a transfer goes to the staff review queue. */
     public static final int FLAG_SCORE = 50;
 
+    /** The 3rd transfer from one account within 10 minutes is flagged. */
+    public static final int RAPID_TRANSFER_COUNT = 3;
+
     public static Assessment assess(Signals s) {
         List<Reason> reasons = new ArrayList<>();
         BigDecimal half = s.otpThreshold().divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
@@ -76,8 +79,10 @@ public final class TransferRules {
             reasons.add(new Reason("NEW_RECIPIENT_HIGH_VALUE", 25,
                     "First transfer to this recipient, for " + rupees(s.amount()) + "."));
         }
-        if (s.earlierTransfersLast10Minutes() >= 2) {
-            reasons.add(new Reason("RAPID_TRANSFERS", 25,
+        // Several transfers in a few minutes is a classic sign of an account being
+        // emptied in pieces to stay under the limits: flags on its own.
+        if (s.earlierTransfersLast10Minutes() >= RAPID_TRANSFER_COUNT - 1) {
+            reasons.add(new Reason("RAPID_TRANSFERS", 50,
                     "Transfer number " + (s.earlierTransfersLast10Minutes() + 1) + " from this account within 10 minutes."));
         }
         if (s.balanceBefore().signum() > 0 && s.amount().compareTo(half) >= 0
