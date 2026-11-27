@@ -5,5 +5,6 @@ public enum OtpPurpose {
     PHONE_NEW,
     EMAIL_OLD,
     EMAIL_NEW,
-    PHONE_FOR_EMAIL
+    PHONE_FOR_EMAIL,
+    TRANSFER
 }

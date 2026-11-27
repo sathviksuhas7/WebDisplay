@@ -208,6 +208,7 @@
         html.dark-theme .verdict-INVALID { background:#22304a; color:#c5d3e8; }
 </style>
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/site-theme.css">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/css/wd-security.css">
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/numeric-inputs.css">
     <script src="${pageContext.request.contextPath}/js/site-theme.js" data-context-path="${pageContext.request.contextPath}"></script>
     <script src="${pageContext.request.contextPath}/js/numeric-inputs.js" defer></script>
@@ -253,6 +254,44 @@
             <button type="button" id="saveSiteThemeButton">Save Theme</button>
         </div>
         <p id="siteThemeMessage" class="message" role="status" aria-live="polite"></p>
+    </div>
+
+    <!-- TRANSFER LIMITS AND SIGN-IN SECURITY -->
+    <div class="card" id="securitySettingsSection">
+        <h3>Transfer Limits &amp; Sign-in Security</h3>
+        <p>Applies to every customer immediately. Changes are recorded in the audit history.</p>
+        <div class="wd-settings-grid">
+            <div><label for="sec_perTransferLimit">Maximum per transfer (₹)</label>
+                <input id="sec_perTransferLimit" inputmode="decimal">
+                <p class="wd-small">A single transfer above this is refused.</p></div>
+            <div><label for="sec_dailyLimit">Maximum per day (₹)</label>
+                <input id="sec_dailyLimit" inputmode="decimal">
+                <p class="wd-small">Total sent from one account per calendar day.</p></div>
+            <div><label for="sec_otpThreshold">One-time code from (₹)</label>
+                <input id="sec_otpThreshold" inputmode="decimal">
+                <p class="wd-small">A code is also always needed for a first transfer to someone.</p></div>
+            <div><label for="sec_reviewThreshold">Staff review from (₹)</label>
+                <input id="sec_reviewThreshold" inputmode="decimal">
+                <p class="wd-small">Transfers at or above this go to the Bank Manager's review queue.</p></div>
+            <div><label for="sec_loginMaxAttempts">Failed sign-ins before lock</label>
+                <input id="sec_loginMaxAttempts" inputmode="numeric">
+                <p class="wd-small">3 to 20, counted within 15 minutes.</p></div>
+            <div><label for="sec_loginLockMinutes">First lock duration (minutes)</label>
+                <input id="sec_loginLockMinutes" inputmode="numeric">
+                <p class="wd-small">Doubles for each further lock in a row, up to 24 hours.</p></div>
+        </div>
+        <button type="button" id="saveSecuritySettings">Save security settings</button>
+        <p id="securitySettingsMessage" class="wd-msg" role="status"></p>
+    </div>
+
+    <!-- LOCKED SIGN-INS -->
+    <div class="card" id="lockedLoginsSection">
+        <h3>Locked Sign-ins</h3>
+        <p>Usernames paused after repeated failed sign-ins. Unknown usernames appear too (so attackers cannot tell
+            which usernames exist). Unlock only after confirming the person's identity.</p>
+        <button type="button" id="refreshLockedLogins" class="wd-secondary">Refresh</button>
+        <p id="lockedLoginsMessage" class="wd-msg" role="status"></p>
+        <div id="lockedLoginsList"></div>
     </div>
 
     <!-- CREATE STAFF -->
@@ -1180,6 +1219,9 @@
         if (window.WDNav && window.WDNav.current && window.WDNav.current() === "upload-security") loadUploadIncidents();
     });
 </script>
+
+<script src="${pageContext.request.contextPath}/js/wd-security.js"
+        data-context-path="${pageContext.request.contextPath}"></script>
 
 </body>
 </html>

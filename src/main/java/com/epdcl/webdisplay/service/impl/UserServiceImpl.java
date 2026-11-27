@@ -12,6 +12,9 @@ public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    // Hash of a random value, used to make sign-in with an unknown username
+    // take as long as with a real one.
+    private final String DUMMY_HASH;
 
     public UserServiceImpl(
             UserRepository userRepository,
@@ -19,6 +22,7 @@ public class UserServiceImpl implements UserService {
 
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.DUMMY_HASH = passwordEncoder.encode(java.util.UUID.randomUUID().toString());
     }
 
     @Override
@@ -46,6 +50,9 @@ public class UserServiceImpl implements UserService {
                 .orElse(null);
 
         if (user == null || user.getPassword() == null) {
+            // Spend the same time as a real password check, so response time
+            // does not reveal whether the username exists.
+            passwordEncoder.matches(password, DUMMY_HASH);
             return null;
         }
 

@@ -1,6 +1,8 @@
 
 package com.epdcl.webdisplay.controller;
 
+import com.epdcl.webdisplay.audit.AuditService;
+import jakarta.servlet.http.HttpServletRequest;
 import com.epdcl.webdisplay.entity.User;
 import com.epdcl.webdisplay.repo.UserRepository;
 
@@ -18,13 +20,16 @@ public class ChangePasswordController {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuditService auditService;
 
     public ChangePasswordController(
             UserRepository userRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            AuditService auditService) {
 
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.auditService = auditService;
     }
 
     @GetMapping("/change-password")
@@ -49,6 +54,7 @@ public class ChangePasswordController {
             @RequestParam String newPassword,
             @RequestParam String confirmPassword,
             HttpSession session,
+            HttpServletRequest request,
             Model model) {
 
         User sessionUser = (User) session.getAttribute("loggedInUser");
@@ -108,6 +114,8 @@ public class ChangePasswordController {
 
         // Refresh the authenticated user in the session
         session.setAttribute("loggedInUser", updatedUser);
+        auditService.recordActivity(updatedUser, "PASSWORD_CHANGED",
+                "Password changed by the customer.", request);
 
         model.addAttribute("success",
                 "Password changed successfully.");

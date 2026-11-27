@@ -84,6 +84,23 @@
 			</exclusions>
 		</dependency>
 
+		<!-- Flyway: versioned database migrations (src/main/resources/db/migration),
+		     applied automatically at start-up, before Hibernate validates the schema. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
+			<exclusions>
+				<exclusion>
+					<groupId>org.springframework.boot</groupId>
+					<artifactId>spring-boot-starter-logging</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-mysql</artifactId>
+		</dependency>
+
 		<!-- MySQL Connector/J -->
 		<dependency>
 			<groupId>com.mysql</groupId>

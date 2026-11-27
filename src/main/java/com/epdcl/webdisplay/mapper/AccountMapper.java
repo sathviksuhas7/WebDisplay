@@ -1,5 +1,6 @@
 package com.epdcl.webdisplay.mapper;
 
+import java.math.BigDecimal;
 import com.epdcl.webdisplay.dto.AccountDto;
 import com.epdcl.webdisplay.entity.Account;
 
@@ -13,7 +14,9 @@ public class AccountMapper {
         account.setAccountHolderName(accountDto.getAccountHolderName());
         account.setAccountType(accountDto.getAccountType() == null
                 ? "SAVINGS" : accountDto.getAccountType().trim().toUpperCase());
-        account.setBalance(accountDto.getBalance());
+        // A new account always starts at 0.00; money only enters through a
+        // recorded deposit, never through the account-creation request.
+        account.setBalance(BigDecimal.ZERO.setScale(2));
         account.setActive(accountDto.isActive());
 
         account.setBranchName(accountDto.getBranchName());

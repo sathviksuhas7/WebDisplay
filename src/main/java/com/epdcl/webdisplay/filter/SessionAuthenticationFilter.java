@@ -259,6 +259,12 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
             allowed = "ADMIN".equals(role);
         }
 
+        // TRANSFER RISK REVIEW APIs (flagged transfers, frozen accounts)
+        else if (path.equals("/api/risk")
+                || path.startsWith("/api/risk/")) {
+            allowed = "BANK_MANAGER".equals(role);
+        }
+
         // HELPDESK APIs
         else if (path.equals("/api/helpdesk")
                 || path.startsWith("/api/helpdesk/")) {

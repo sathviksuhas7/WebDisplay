@@ -1,5 +1,6 @@
 package com.epdcl.webdisplay.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public class HelpdeskTransactionDto {
@@ -7,17 +8,17 @@ public class HelpdeskTransactionDto {
     private Long transactionId;
     private String accountNumber;
     private String transactionType;
-    private double amount;
+    private BigDecimal amount;
     private LocalDateTime transactionDate;
-    private double balanceAfterTransaction;
+    private BigDecimal balanceAfterTransaction;
 
     public HelpdeskTransactionDto(
             Long transactionId,
             String accountNumber,
             String transactionType,
-            double amount,
+            BigDecimal amount,
             LocalDateTime transactionDate,
-            double balanceAfterTransaction) {
+            BigDecimal balanceAfterTransaction) {
 
         this.transactionId = transactionId;
         this.accountNumber = accountNumber;
@@ -30,7 +31,7 @@ public class HelpdeskTransactionDto {
     public Long getTransactionId() { return transactionId; }
     public String getAccountNumber() { return accountNumber; }
     public String getTransactionType() { return transactionType; }
-    public double getAmount() { return amount; }
+    public BigDecimal getAmount() { return amount; }
     public LocalDateTime getTransactionDate() { return transactionDate; }
-    public double getBalanceAfterTransaction() { return balanceAfterTransaction; }
+    public BigDecimal getBalanceAfterTransaction() { return balanceAfterTransaction; }
 }

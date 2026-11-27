@@ -10,4 +10,9 @@ public interface BankTransactionRepository
         extends JpaRepository<BankTransaction, Long> {
 
     Optional<BankTransaction> findByReferenceNumber(String referenceNumber);
+
+    Optional<BankTransaction> findFirstByInitiatedByAndIdempotencyKey(Long initiatedBy, String idempotencyKey);
+
+    boolean existsByFromAccountIdAndToAccountIdAndTransactionTypeAndStatus(
+            Long fromAccountId, Long toAccountId, String transactionType, String status);
 }

@@ -1,5 +1,6 @@
 package com.epdcl.webdisplay.dto;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 public class CustomerAccountStatementDto {
@@ -9,7 +10,7 @@ public class CustomerAccountStatementDto {
     private String accountType;
     private String branchName;
     private String district;
-    private double currentBalance;
+    private BigDecimal currentBalance;
     private boolean active;
     private List<TransactionDto> transactions;
 
@@ -19,7 +20,7 @@ public class CustomerAccountStatementDto {
             String accountType,
             String branchName,
             String district,
-            double currentBalance,
+            BigDecimal currentBalance,
             boolean active,
             List<TransactionDto> transactions) {
 
@@ -38,7 +39,7 @@ public class CustomerAccountStatementDto {
     public String getAccountType() { return accountType; }
     public String getBranchName() { return branchName; }
     public String getDistrict() { return district; }
-    public double getCurrentBalance() { return currentBalance; }
+    public BigDecimal getCurrentBalance() { return currentBalance; }
     public boolean isActive() { return active; }
     public List<TransactionDto> getTransactions() { return transactions; }
 }

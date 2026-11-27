@@ -20,11 +20,26 @@ import com.epdcl.webdisplay.repo.AccountRepository;
 import com.epdcl.webdisplay.repo.CustomerRepository;
 import com.epdcl.webdisplay.repo.TransactionRepository;
 import com.epdcl.webdisplay.repo.BankTransactionRepository;
+import com.epdcl.webdisplay.entity.TransferReview;
+import com.epdcl.webdisplay.exception.TransferException;
+import com.epdcl.webdisplay.repo.AuditLogRepository;
+import com.epdcl.webdisplay.repo.TransferReviewRepository;
+import com.epdcl.webdisplay.service.security.SecuritySettingsService;
+import com.epdcl.webdisplay.service.security.transfer.TransferOtpRequiredException;
+import com.epdcl.webdisplay.service.security.transfer.TransferOtpService;
+import com.epdcl.webdisplay.service.security.transfer.TransferRules;
+import com.epdcl.webdisplay.util.Money;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.springframework.http.HttpStatus;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -38,21 +53,40 @@ import com.epdcl.webdisplay.audit.annotation.Audited;
 @Service
 public class AccountServiceImpl implements AccountService {
 
+    private static final Logger riskLog = LogManager.getLogger("TRANSFER_SECURITY");
+
+    /** Audit actions that mean "someone changed how this customer is reached or signs in". */
+    private static final List<String> SECURITY_CHANGE_ACTIONS = List.of(
+            "CUSTOMER_PHONE_UPDATED", "CUSTOMER_EMAIL_UPDATED", "PASSWORD_CHANGED",
+            "LOGIN_LOCKED", "SECURITY_REPORTED_NOT_ME");
+
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
     private final CustomerRepository customerRepository;
     private final BankTransactionRepository bankTransactionRepository;
+    private final SecuritySettingsService securitySettings;
+    private final TransferOtpService transferOtpService;
+    private final TransferReviewRepository transferReviewRepository;
+    private final AuditLogRepository auditLogRepository;
 
     public AccountServiceImpl(
             AccountRepository accountRepository,
             TransactionRepository transactionRepository,
             CustomerRepository customerRepository,
-            BankTransactionRepository bankTransactionRepository) {
+            BankTransactionRepository bankTransactionRepository,
+            SecuritySettingsService securitySettings,
+            TransferOtpService transferOtpService,
+            TransferReviewRepository transferReviewRepository,
+            AuditLogRepository auditLogRepository) {
 
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.customerRepository = customerRepository;
         this.bankTransactionRepository = bankTransactionRepository;
+        this.securitySettings = securitySettings;
+        this.transferOtpService = transferOtpService;
+        this.transferReviewRepository = transferReviewRepository;
+        this.auditLogRepository = auditLogRepository;
     }
 
     // Generate Account Number
@@ -73,9 +107,21 @@ public class AccountServiceImpl implements AccountService {
             Account fromAccount,
             Account toAccount,
             String transactionType,
-            double amount,
+            BigDecimal amount,
             String description,
             Long initiatedBy) {
+        return createBankTransaction(fromAccount, toAccount, transactionType, amount,
+                description, initiatedBy, null);
+    }
+
+    private BankTransaction createBankTransaction(
+            Account fromAccount,
+            Account toAccount,
+            String transactionType,
+            BigDecimal amount,
+            String description,
+            Long initiatedBy,
+            String idempotencyKey) {
 
         BankTransaction bankTransaction = new BankTransaction();
 
@@ -100,7 +146,8 @@ public class AccountServiceImpl implements AccountService {
         }
 
         bankTransaction.setTransactionType(transactionType);
-        bankTransaction.setAmount(BigDecimal.valueOf(amount));
+        bankTransaction.setAmount(amount);
+        bankTransaction.setIdempotencyKey(idempotencyKey);
         bankTransaction.setStatus("SUCCESS");
         bankTransaction.setDescription(description);
         bankTransaction.setInitiatedBy(initiatedBy);
@@ -113,8 +160,8 @@ public class AccountServiceImpl implements AccountService {
             Account account,
             BankTransaction bankTransaction,
             String transactionType,
-            double amount,
-            double balanceAfterTransaction) {
+            BigDecimal amount,
+            BigDecimal balanceAfterTransaction) {
 
         Transaction transaction = new Transaction();
 
@@ -189,12 +236,13 @@ public class AccountServiceImpl implements AccountService {
     // Deposit
     @Transactional
     @Override
-    public AccountDto deposit(Long id, double amount) {
+    public AccountDto deposit(Long id, BigDecimal amount) {
 
-        if (!Double.isFinite(amount) || amount <= 0) {
+        if (amount == null || amount.signum() <= 0) {
             throw new AccountException(
                     "Deposit amount must be greater than zero");
         }
+        amount = Money.of(amount);
 
         Account account = accountRepository.findByIdForUpdate(id)
                 .orElseThrow(() ->
@@ -205,7 +253,7 @@ public class AccountServiceImpl implements AccountService {
                     "Account is inactive. Transactions are not allowed.");
         }
 
-        double total = account.getBalance() + amount;
+        BigDecimal total = Money.of(account.getBalance()).add(amount);
         account.setBalance(total);
 
         Account savedAccount = accountRepository.save(account);
@@ -237,12 +285,13 @@ public class AccountServiceImpl implements AccountService {
     // Withdraw
     @Transactional
     @Override
-    public AccountDto withdraw(Long id, double amount) {
+    public AccountDto withdraw(Long id, BigDecimal amount) {
 
-        if (!Double.isFinite(amount) || amount <= 0) {
+        if (amount == null || amount.signum() <= 0) {
             throw new AccountException(
                     "Withdrawal amount must be greater than zero");
         }
+        amount = Money.of(amount);
 
         Account account = accountRepository.findByIdForUpdate(id)
                 .orElseThrow(() ->
@@ -253,11 +302,11 @@ public class AccountServiceImpl implements AccountService {
                     "Account is inactive. Transactions are not allowed.");
         }
 
-        if (account.getBalance() < amount) {
+        if (Money.isLess(account.getBalance(), amount)) {
             throw new AccountException("Insufficient funds");
         }
 
-        double total = account.getBalance() - amount;
+        BigDecimal total = Money.of(account.getBalance()).subtract(amount);
         account.setBalance(total);
 
         Account savedAccount = accountRepository.save(account);
@@ -559,104 +608,186 @@ public class AccountServiceImpl implements AccountService {
 
     // Transfer Money
     @Override
+    @Transactional(readOnly = true)
+    public Long resolveRecipientAccountId(String recipientAccountNumber) {
+        if (recipientAccountNumber == null || recipientAccountNumber.isBlank()) {
+            throw new AccountException("Recipient account number is required");
+        }
+        return accountRepository.findIdByAccountNumber(recipientAccountNumber.trim())
+                .orElseThrow(() -> new AccountException("Recipient account not found"));
+    }
+
+    /*
+     * ORDER MATTERS. The first statements in this transaction are the two row
+     * locks. MySQL (REPEATABLE READ) fixes a transaction's read snapshot at its
+     * first plain read, so every check below (daily limit, duplicate request,
+     * first-time recipient, balance) runs AFTER the sender is locked and sees
+     * every earlier transfer from this account. Two simultaneous requests are
+     * therefore processed one after the other and can never both pass a limit.
+     */
+    @Override
     @Transactional
-    public AccountDto transfer(
-            Long senderAccountId,
-            Long customerId,
-            String recipientAccountNumber,
-            double amount) {
+    public TransferResult transfer(TransferCommand c) {
 
-        if (!Double.isFinite(amount) || amount <= 0) {
-            throw new AccountException(
-                    "Transfer amount must be greater than zero");
+        if (c.amount() == null || c.amount().signum() <= 0) {
+            throw new AccountException("Transfer amount must be greater than zero");
         }
-
-        if (recipientAccountNumber == null
-                || recipientAccountNumber.isBlank()) {
-            throw new AccountException(
-                    "Recipient account number is required");
+        if (c.senderAccountId() == null || c.recipientAccountId() == null) {
+            throw new AccountException("Sender and recipient accounts are required");
         }
-
-        // Verify sender belongs to logged-in customer
-        Account sender = accountRepository
-                .findByIdAndCustomerCustomerId(senderAccountId, customerId)
-                .orElseThrow(() ->
-                        new AccountException("Sender account not found"));
-
-        // Find recipient
-        Account recipient = accountRepository
-                .findByAccountNumber(recipientAccountNumber.trim())
-                .orElseThrow(() ->
-                        new AccountException("Recipient account not found"));
-
-        if (sender.getId().equals(recipient.getId())) {
-            throw new AccountException(
-                    "Cannot transfer to the same account");
+        if (c.senderAccountId().equals(c.recipientAccountId())) {
+            throw new AccountException("Cannot transfer to the same account");
         }
+        if (c.idempotencyKey() == null || c.idempotencyKey().isBlank()) {
+            throw new TransferException(HttpStatus.BAD_REQUEST, "MISSING_IDEMPOTENCY_KEY",
+                    "Every transfer needs a unique request ID.");
+        }
+        BigDecimal amount = Money.of(c.amount());
 
-        // Lock both accounts in ID order to avoid deadlocks
-        Long firstId = Math.min(sender.getId(), recipient.getId());
-        Long secondId = Math.max(sender.getId(), recipient.getId());
-
+        // 1) Lock both accounts in ID order (prevents deadlocks).
+        Long firstId = Math.min(c.senderAccountId(), c.recipientAccountId());
+        Long secondId = Math.max(c.senderAccountId(), c.recipientAccountId());
         Account first = accountRepository.findByIdForUpdate(firstId)
-                .orElseThrow(() ->
-                        new AccountException("Account not found"));
-
+                .orElseThrow(() -> new AccountException("Account not found"));
         Account second = accountRepository.findByIdForUpdate(secondId)
-                .orElseThrow(() ->
-                        new AccountException("Account not found"));
+                .orElseThrow(() -> new AccountException("Account not found"));
+        Account sender = first.getId().equals(c.senderAccountId()) ? first : second;
+        Account recipient = sender == first ? second : first;
 
-        // Identify locked sender and recipient
-        sender = sender.getId().equals(firstId) ? first : second;
-        recipient = recipient.getId().equals(firstId) ? first : second;
+        // 2) Ownership and identity checks.
+        if (sender.getCustomer() == null
+                || !c.customerId().equals(sender.getCustomer().getCustomerId())) {
+            throw new AccountException("Sender account not found");
+        }
+        if (c.recipientAccountNumber() == null
+                || !recipient.getAccountNumber().equalsIgnoreCase(c.recipientAccountNumber().trim())) {
+            throw new AccountException("Recipient account not found");
+        }
 
+        // 3) Duplicate request (double click, network retry): return the first result.
+        {
+            Optional<BankTransaction> previous = bankTransactionRepository
+                    .findFirstByInitiatedByAndIdempotencyKey(c.customerId(), c.idempotencyKey());
+            if (previous.isPresent()) {
+                BankTransaction p = previous.get();
+                boolean same = "TRANSFER".equals(p.getTransactionType())
+                        && sender.getId().equals(p.getFromAccountId())
+                        && recipient.getId().equals(p.getToAccountId())
+                        && p.getAmount() != null && p.getAmount().compareTo(amount) == 0;
+                if (!same) {
+                    throw new TransferException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
+                            "This request ID was already used for a different transfer. Please start a new transfer.");
+                }
+                return new TransferResult(AccountMapper.mapToAccountDto(sender), p.getReferenceNumber(),
+                        p.getAmount(), p.getToAccountName(), true, false);
+            }
+        }
+
+        // 4) Account state.
         if (!sender.isActive() || !recipient.isActive()) {
             throw new AccountException("Both accounts must be active");
         }
-
-        if (sender.getBalance() < amount) {
-            throw new AccountException("Insufficient funds");
+        if (sender.isTransfersFrozen()) {
+            throw new TransferException(HttpStatus.LOCKED, "TRANSFERS_FROZEN",
+                    "Outgoing transfers from this account are frozen for your protection"
+                            + (sender.getFrozenReason() == null ? "" : " (" + sender.getFrozenReason() + ")")
+                            + ". Please contact the Helpdesk to restore them.");
         }
 
-        // Update balances
-        double senderBalance = sender.getBalance() - amount;
-        double recipientBalance = recipient.getBalance() + amount;
+        // 5) Limits set by the admin.
+        SecuritySettingsService.Settings limits = securitySettings.get();
+        if (amount.compareTo(limits.perTransferLimit()) > 0) {
+            throw new TransferException(HttpStatus.UNPROCESSABLE_ENTITY, "PER_TRANSFER_LIMIT",
+                    "The maximum for a single transfer is " + TransferRules.rupees(limits.perTransferLimit()) + ".");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        BigDecimal sentToday = Money.of(transactionRepository.sumAmountSince(
+                sender.getId(), "TRANSFER_DEBIT", now.toLocalDate().atStartOfDay()));
+        if (sentToday.add(amount).compareTo(limits.dailyLimit()) > 0) {
+            BigDecimal left = limits.dailyLimit().subtract(sentToday).max(BigDecimal.ZERO);
+            throw new TransferException(HttpStatus.UNPROCESSABLE_ENTITY, "DAILY_LIMIT",
+                    "This transfer would go over your daily transfer limit of "
+                            + TransferRules.rupees(limits.dailyLimit()) + ". You can still send "
+                            + TransferRules.rupees(left) + " today.");
+        }
+        if (Money.isLess(sender.getBalance(), amount)) {
+            throw new TransferException(HttpStatus.UNPROCESSABLE_ENTITY, "INSUFFICIENT_FUNDS", "Insufficient funds");
+        }
 
+        // 6) One-time code for a first-time recipient or a large amount.
+        boolean newRecipient = !bankTransactionRepository
+                .existsByFromAccountIdAndToAccountIdAndTransactionTypeAndStatus(
+                        sender.getId(), recipient.getId(), "TRANSFER", "SUCCESS");
+        List<String> otpReasons = TransferRules.otpReasons(newRecipient, amount, limits.otpThreshold());
+        boolean otpVerified = false;
+        if (!otpReasons.isEmpty()) {
+            if (c.otpChallengeId() == null || c.otpChallengeId().isBlank()) {
+                throw new TransferOtpRequiredException(otpReasons);
+            }
+            transferOtpService.consume(c.userId(), c.otpChallengeId(),
+                    TransferOtpService.binding(sender.getId(), recipient.getAccountNumber(), amount));
+            otpVerified = true;
+        }
+
+        // 7) Move the money.
+        BigDecimal balanceBefore = Money.of(sender.getBalance());
+        int earlierRecent = (int) transactionRepository.countByAccount_IdAndTransactionTypeAndTransactionDateAfter(
+                sender.getId(), "TRANSFER_DEBIT", now.minusMinutes(10));
+
+        BigDecimal senderBalance = balanceBefore.subtract(amount);
+        BigDecimal recipientBalance = Money.of(recipient.getBalance()).add(amount);
         sender.setBalance(senderBalance);
         recipient.setBalance(recipientBalance);
-
         accountRepository.save(sender);
         accountRepository.save(recipient);
 
-        // Create one master transaction for the complete transfer
         BankTransaction bankTransaction = createBankTransaction(
-                sender,
-                recipient,
-                "TRANSFER",
-                amount,
-                "Account-to-account transfer",
-                customerId
-        );
+                sender, recipient, "TRANSFER", amount,
+                "Account-to-account transfer", c.customerId(), c.idempotencyKey());
+        createLedgerEntry(sender, bankTransaction, "TRANSFER_DEBIT", amount, senderBalance);
+        createLedgerEntry(recipient, bankTransaction, "TRANSFER_CREDIT", amount, recipientBalance);
 
-        // Sender debit ledger entry
-        createLedgerEntry(
-                sender,
-                bankTransaction,
-                "TRANSFER_DEBIT",
-                amount,
-                senderBalance
-        );
+        // 8) Risk review (the transfer is done; staff look at flagged ones afterwards).
+        long ageDays = sender.getCreatedAt() == null ? 365
+                : Math.max(0, ChronoUnit.DAYS.between(sender.getCreatedAt(), now));
+        boolean recentChange = c.userId() != null && auditLogRepository
+                .existsByUserIdAndActionInAndCreatedAtAfter(c.userId(), SECURITY_CHANGE_ACTIONS, now.minusHours(24));
+        TransferRules.Assessment risk = TransferRules.assess(new TransferRules.Signals(
+                amount, balanceBefore, newRecipient, earlierRecent, ageDays, recentChange,
+                limits.otpThreshold(), limits.reviewThreshold()));
+        if (risk.flagged()) {
+            TransferReview review = new TransferReview();
+            review.setBankTransactionId(bankTransaction.getId());
+            review.setReferenceNumber(bankTransaction.getReferenceNumber());
+            review.setSenderAccountId(sender.getId());
+            review.setSenderAccountNumber(sender.getAccountNumber());
+            review.setSenderName(sender.getAccountHolderName());
+            review.setCustomerId(c.customerId());
+            review.setRecipientAccountNumber(recipient.getAccountNumber());
+            review.setRecipientName(recipient.getAccountHolderName());
+            review.setAmount(amount);
+            review.setRiskScore(risk.score());
+            String reasons = risk.reasonsText();
+            review.setReasons(reasons.length() > 1000 ? reasons.substring(0, 997) + "..." : reasons);
+            review.setOtpVerified(otpVerified);
+            transferReviewRepository.save(review);
+            riskLog.warn("TRANSFER_FLAGGED ref={} account={} amount={} score={} reasons=[{}]",
+                    bankTransaction.getReferenceNumber(), sender.getAccountNumber(), amount,
+                    risk.score(), reasons);
+        }
 
-        // Recipient credit ledger entry
-        createLedgerEntry(
-                recipient,
-                bankTransaction,
-                "TRANSFER_CREDIT",
-                amount,
-                recipientBalance
-        );
+        return new TransferResult(AccountMapper.mapToAccountDto(sender),
+                bankTransaction.getReferenceNumber(), amount, recipient.getAccountHolderName(),
+                false, otpVerified);
+    }
 
-        return AccountMapper.mapToAccountDto(sender);
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal transferredToday(Long accountId, Long customerId) {
+        Account account = accountRepository.findByIdAndCustomerCustomerId(accountId, customerId)
+                .orElseThrow(() -> new AccountException("Account not found for this customer"));
+        return Money.of(transactionRepository.sumAmountSince(
+                account.getId(), "TRANSFER_DEBIT", LocalDate.now().atStartOfDay()));
     }
 
     // Verify Recipient Account

@@ -1,6 +1,7 @@
 
 package com.epdcl.webdisplay.entity;
 
+import java.math.BigDecimal;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -41,8 +42,26 @@ public class Account {
     @Column(name = "account_type", nullable = false, length = 20)
     private String accountType = "SAVINGS";
 
-    @Column(name = "balance")
-    private double balance;
+    @Column(name = "balance", nullable = false, precision = 19, scale = 2)
+    private BigDecimal balance = BigDecimal.ZERO.setScale(2);
+
+    // Set by the customer's "This wasn't me" action or by a bank manager's
+    // risk review. While true, no money can leave the account.
+    @Column(name = "transfers_frozen", nullable = false)
+    private boolean transfersFrozen = false;
+
+    @Column(name = "frozen_reason", length = 255)
+    private String frozenReason;
+
+    @Column(name = "frozen_at")
+    private LocalDateTime frozenAt;
+
+    // Optimistic locking: if two operations load the same account and both
+    // save it, the second one fails instead of silently overwriting the
+    // balance written by the first (a "lost update").
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     @Column(nullable = false)
     private boolean active = true;
@@ -55,7 +74,7 @@ public class Account {
     }
 
     public Account(Long id, String accountNumber,
-                   String accountHolderName, double balance) {
+                   String accountHolderName, BigDecimal balance) {
         this.id = id;
         this.accountNumber = accountNumber;
         this.accountHolderName = accountHolderName;
@@ -93,11 +112,11 @@ public class Account {
         this.accountHolderName = accountHolderName;
     }
 
-    public double getBalance() {
+    public BigDecimal getBalance() {
         return balance;
     }
 
-    public void setBalance(double balance) {
+    public void setBalance(BigDecimal balance) {
         this.balance = balance;
     }
 
@@ -125,6 +144,34 @@ public class Account {
         this.district = district;
 
     }
+    public long getVersion() {
+        return version;
+    }
+
+    public boolean isTransfersFrozen() {
+        return transfersFrozen;
+    }
+
+    public void setTransfersFrozen(boolean transfersFrozen) {
+        this.transfersFrozen = transfersFrozen;
+    }
+
+    public String getFrozenReason() {
+        return frozenReason;
+    }
+
+    public void setFrozenReason(String frozenReason) {
+        this.frozenReason = frozenReason;
+    }
+
+    public LocalDateTime getFrozenAt() {
+        return frozenAt;
+    }
+
+    public void setFrozenAt(LocalDateTime frozenAt) {
+        this.frozenAt = frozenAt;
+    }
+
     public Customer getCustomer() {
         return customer;
     }

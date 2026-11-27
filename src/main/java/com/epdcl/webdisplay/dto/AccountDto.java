@@ -1,6 +1,7 @@
 
 package com.epdcl.webdisplay.dto;
 
+import java.math.BigDecimal;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
@@ -10,7 +11,7 @@ public class AccountDto implements Serializable {
     private String accountNumber;
     private String accountHolderName;
     private String accountType;
-    private double balance;
+    private BigDecimal balance;
     private boolean active;
     private LocalDateTime createdAt;
 
@@ -47,11 +48,11 @@ public class AccountDto implements Serializable {
         this.accountHolderName = accountHolderName;
     }
 
-    public double getBalance() {
+    public BigDecimal getBalance() {
         return balance;
     }
 
-    public void setBalance(double balance) {
+    public void setBalance(BigDecimal balance) {
         this.balance = balance;
     }
 

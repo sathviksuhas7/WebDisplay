@@ -1,6 +1,7 @@
 
 package com.epdcl.webdisplay.entity;
 
+import java.math.BigDecimal;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -23,15 +24,15 @@ public class Transaction {
     @Column(name = "transaction_type", nullable = false)
     private String transactionType;
 
-    @Column(nullable = false)
-    private double amount;
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal amount;
 
     @Column(name = "transaction_date", nullable = false,
             updatable = false)
     private LocalDateTime transactionDate;
 
-    @Column(name = "balance_after_transaction")
-    private double balanceAfterTransaction;
+    @Column(name = "balance_after_transaction", precision = 19, scale = 2)
+    private BigDecimal balanceAfterTransaction;
 
     public Transaction() {
     }
@@ -69,11 +70,11 @@ public class Transaction {
         this.transactionType = transactionType;
     }
 
-    public double getAmount() {
+    public BigDecimal getAmount() {
         return amount;
     }
 
-    public void setAmount(double amount) {
+    public void setAmount(BigDecimal amount) {
         this.amount = amount;
     }
 
@@ -81,11 +82,11 @@ public class Transaction {
         return transactionDate;
     }
 
-    public double getBalanceAfterTransaction() {
+    public BigDecimal getBalanceAfterTransaction() {
         return balanceAfterTransaction;
     }
 
-    public void setBalanceAfterTransaction(double balanceAfterTransaction) {
+    public void setBalanceAfterTransaction(BigDecimal balanceAfterTransaction) {
         this.balanceAfterTransaction = balanceAfterTransaction;
     }
 }

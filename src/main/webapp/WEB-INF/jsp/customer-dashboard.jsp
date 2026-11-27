@@ -359,6 +359,7 @@
 
     </style>
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/site-theme.css">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/css/wd-security.css">
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/numeric-inputs.css">
     <script src="${pageContext.request.contextPath}/js/site-theme.js" data-context-path="${pageContext.request.contextPath}"></script>
     <script src="${pageContext.request.contextPath}/js/numeric-inputs.js" defer></script>
@@ -388,6 +389,8 @@
     <div class="welcome">
         <h1>Welcome, <span id="customerName">Customer</span></h1>
         <p>Manage your accounts, transactions and support requests.</p>
+        <!-- Filled by wd-security.js: failed sign-ins since last visit, frozen transfers -->
+        <div id="securityAlert" role="alert" hidden></div>
     </div>
 
    <!-- PROFILE -->
@@ -511,6 +514,7 @@
     <div class="section">
         <h2>Money Transfer</h2>
         <p>Transfer money to another customer account.</p>
+        <p id="transferLimitsHint" class="wd-hint"></p>
 
         <label for="senderAccount">Select Your Account</label>
         <select id="senderAccount">
@@ -545,6 +549,23 @@
                 disabled>
             Confirm Transfer
         </button>
+
+        <!-- One-time code step (shown only when the server asks for it) -->
+        <div id="transferOtpBox" class="wd-otp-box" hidden>
+            <h3>Confirm with a one-time code</h3>
+            <ul id="transferOtpReasons"></ul>
+            <p>We sent a 6-digit code to <strong id="transferOtpSentTo"></strong>.</p>
+            <div class="wd-otp-row">
+                <label for="transferOtpInput" class="sr-only">One-time code</label>
+                <input id="transferOtpInput" class="wd-otp-input" inputmode="numeric" maxlength="6"
+                       autocomplete="one-time-code" placeholder="------">
+                <button type="button" id="transferOtpConfirm">Confirm transfer</button>
+                <button type="button" id="transferOtpResend" class="wd-secondary">Send a new code</button>
+                <button type="button" id="transferOtpCancel" class="wd-secondary">Cancel</button>
+            </div>
+            <p id="transferOtpTimer" class="wd-small"></p>
+            <p id="transferOtpMessage" class="wd-msg"></p>
+        </div>
 
         <p id="transferMessage" class="message"></p>
     </div>
@@ -731,6 +752,25 @@
             </div>
 
             <p id="conversationMessage" class="message"></p>
+        </div>
+    </div>
+
+    <!-- SECURITY CENTER -->
+    <div class="section" id="securityCenterSection">
+        <h2>Security Center</h2>
+        <p class="wd-hint">Where and when your account was used, your transfer limits, and one button to stop
+            everything if something looks wrong.</p>
+        <div id="securityCenterBody" class="empty">Loading your security information...</div>
+
+        <div class="wd-report">
+            <h3>See something you don't recognise?</h3>
+            <p>Press <strong>This wasn't me</strong> and we will immediately freeze outgoing transfers, ask you to
+                set a new password, and open an urgent Helpdesk ticket with this activity already attached.</p>
+            <label for="notMeNote">What looked wrong? (optional)</label>
+            <textarea id="notMeNote" maxlength="500"
+                      placeholder="For example: a sign-in at 3 AM from a device I don't own"></textarea>
+            <button type="button" id="notMeButton" class="wd-danger">This wasn't me</button>
+            <p id="notMeMessage" class="wd-msg" role="status"></p>
         </div>
     </div>
 
@@ -1684,6 +1724,9 @@
         });
 
     // TRANSFER MONEY
+    // The server may ask for a one-time code (first transfer to someone, or a
+    // large amount). wd-security.js shows the code step and retries with the
+    // same request ID, so a double click or a network retry never sends twice.
     async function transferMoney() {
         if (!verifiedRecipient) {
             alert("Please verify the recipient first.");
@@ -1693,8 +1736,9 @@
         const senderId =
             document.getElementById("senderAccount").value;
 
-        const amount =
-            Number(document.getElementById("transferAmount").value);
+        const amountText =
+            document.getElementById("transferAmount").value.trim();
+        const amount = Number(amountText);
 
         if (!senderId) {
             alert("Please select your sender account.");
@@ -1703,6 +1747,11 @@
 
         if (!Number.isFinite(amount) || amount <= 0) {
             alert("Enter a valid transfer amount.");
+            return;
+        }
+
+        if (!/^\d+(\.\d{1,2})?$/.test(amountText)) {
+            alert("Enter the amount with at most 2 decimal places.");
             return;
         }
 
@@ -1717,44 +1766,42 @@
         const message = document.getElementById("transferMessage");
 
         button.disabled = true;
+        message.className = "message";
         message.textContent = "Processing transfer...";
 
-        try {
-            await apiRequest(
-                API + "/accounts/" +
-                encodeURIComponent(senderId) + "/transfer",
-                {
-                    method: "PUT",
-                    body: JSON.stringify({
-                        recipientAccountNumber:
-                            verifiedRecipient.accountNumber,
-                        amount: amount
-                    })
-                }
-            );
+        const outcome = await WDSecurity.startTransfer({
+            senderId: senderId,
+            recipient: verifiedRecipient.accountNumber,
+            amount: amountText,
+            onSuccess: async function (result) {
+                message.className = "message success-message";
+                message.textContent = result.message || "Money transferred successfully!";
 
-            message.className = "message success-message";
-            message.textContent = "Money transferred successfully!";
+                verifiedRecipient = null;
+                document.getElementById("recipientDetails").innerHTML = "";
+                document.getElementById("recipientAccountNumber").value = "";
+                document.getElementById("transferAmount").value = "";
+                button.disabled = true;
 
-            verifiedRecipient = null;
-            document.getElementById("recipientDetails").innerHTML = "";
-            document.getElementById("recipientAccountNumber").value = "";
-            document.getElementById("transferAmount").value = "";
-            button.disabled = true;
+                // Refresh account cards and dropdown
+                await loadAccounts();
 
-            // Refresh account cards and dropdown
-            await loadAccounts();
+                // Refresh selected sender account balance and transactions
+                await selectAccount(senderId);
 
-            // Refresh selected sender account balance and transactions
-            await selectAccount(senderId);
+                // Refresh statement if one is displayed
+                document.getElementById("statementDetails").innerHTML = "";
+            },
+            onError: function (text) {
+                message.className = "message error-message";
+                message.textContent = "Transfer failed: " + text;
+                button.disabled = !verifiedRecipient;
+            }
+        });
 
-            // Refresh statement if one is displayed
-            document.getElementById("statementDetails").innerHTML = "";
-
-        } catch (error) {
-            message.className = "message error-message";
-            message.textContent = "Transfer failed: " + error.message;
-            button.disabled = false;
+        if (outcome === "otp") {
+            message.className = "message";
+            message.textContent = "Almost done: enter the one-time code below.";
         }
     }
 
@@ -2135,6 +2182,9 @@
     loadTickets();
 
 </script>
+
+<script src="${pageContext.request.contextPath}/js/wd-security.js"
+        data-context-path="${pageContext.request.contextPath}"></script>
 
 </body>
 </html>

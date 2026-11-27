@@ -1,5 +1,6 @@
 package com.epdcl.webdisplay.service.assistant;
 
+import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -18,8 +19,8 @@ import java.util.regex.Pattern;
 public class CustomerAssistantEngine {
 
     // ---- Data the engine works with (filled by the controller) ----
-    public record Account(String number, double balance, boolean active, String branch, String district) {}
-    public record Txn(String accountNumber, LocalDateTime date, String type, double amount, String status,
+    public record Account(String number, BigDecimal balance, boolean active, String branch, String district) {}
+    public record Txn(String accountNumber, LocalDateTime date, String type, BigDecimal amount, String status,
                       String counterparty) {}
     public record Beneficiary(String nickname, String holderName, String accountNumber) {}
     public record Ticket(Long id, String subject, String status, String priority, LocalDateTime createdAt) {}
@@ -283,8 +284,9 @@ public class CustomerAssistantEngine {
         };
     }
 
-    private static double totalBalance(Context ctx) {
-        return ctx.accounts().stream().filter(Account::active).mapToDouble(Account::balance).sum();
+    private static BigDecimal totalBalance(Context ctx) {
+        return ctx.accounts().stream().filter(Account::active).map(Account::balance)
+                .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static String branchText(Context ctx) {
@@ -299,8 +301,9 @@ public class CustomerAssistantEngine {
                 : "Your account branch: " + String.join("; ", branches) + ".";
     }
 
-    static String money(double amount) {
-        return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-IN")).format(amount);
+    static String money(BigDecimal amount) {
+        return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-IN"))
+                .format(amount == null ? BigDecimal.ZERO : amount);
     }
 
     static String mask(String number) {

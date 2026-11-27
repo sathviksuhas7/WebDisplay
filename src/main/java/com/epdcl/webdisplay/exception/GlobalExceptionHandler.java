@@ -61,6 +61,30 @@ public class GlobalExceptionHandler {
                 HttpStatus.PAYLOAD_TOO_LARGE);
     }
 
+    // Transfer refused for a business or security reason (limit, frozen, wrong code ...).
+    @ExceptionHandler(TransferException.class)
+    public ResponseEntity<ErrorDetails> handleTransferException(
+            TransferException exception,
+            WebRequest webRequest) {
+        return new ResponseEntity<>(
+                new ErrorDetails(LocalDateTime.now(), exception.getMessage(),
+                        webRequest.getDescription(false), exception.getCode()),
+                exception.getStatus());
+    }
+
+    // Two operations changed the same account at the same moment; the second
+    // one is refused instead of overwriting the first (see Account.version).
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorDetails> handleConcurrentChange(
+            org.springframework.dao.OptimisticLockingFailureException exception,
+            WebRequest webRequest) {
+        return new ResponseEntity<>(
+                new ErrorDetails(LocalDateTime.now(),
+                        "This record was changed by another operation at the same time. Please refresh and try again.",
+                        webRequest.getDescription(false), "CONCURRENT_CHANGE"),
+                HttpStatus.CONFLICT);
+    }
+
     // Handle AccountException
     @ExceptionHandler(AccountException.class)
     public ResponseEntity<ErrorDetails> handleAccountException(

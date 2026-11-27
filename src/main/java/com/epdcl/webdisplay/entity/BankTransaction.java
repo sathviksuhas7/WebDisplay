@@ -49,6 +49,11 @@ public class BankTransaction {
     @Column(name = "initiated_by")
     private Long initiatedBy;
 
+    // Client-generated key that makes a transfer request safe to retry: the same
+    // key from the same customer can never move money twice.
+    @Column(name = "idempotency_key", length = 64)
+    private String idempotencyKey;
+
     @Column(name = "transaction_date", nullable = false, updatable = false)
     private LocalDateTime transactionDate;
 
@@ -160,6 +165,14 @@ public class BankTransaction {
 
     public void setInitiatedBy(Long initiatedBy) {
         this.initiatedBy = initiatedBy;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 
     public LocalDateTime getTransactionDate() {

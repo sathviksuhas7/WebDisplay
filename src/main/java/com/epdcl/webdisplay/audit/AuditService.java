@@ -221,6 +221,32 @@ public class AuditService {
         auditRepository.save(log);
     }
 
+    /**
+     * Records a sign-in related event under the username that was TYPED, so a
+     * customer's Security Center can show failed or blocked attempts against
+     * their username. Own transaction: kept even if the request then fails.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void recordLoginEvent(
+            User knownUser,
+            String typedUsername,
+            String action,
+            String details,
+            HttpServletRequest request) {
+        AuditLog log = new AuditLog();
+        if (knownUser != null) {
+            log.setUserId(knownUser.getId());
+            log.setRole(knownUser.getRole() == null ? null : knownUser.getRole().name());
+        }
+        String name = typedUsername == null || typedUsername.isBlank() ? "UNKNOWN" : typedUsername.trim();
+        log.setUsername(name.length() > 100 ? name.substring(0, 100) : name);
+        log.setAction(action);
+        log.setDetails(details == null ? null
+                : (details.length() > 1000 ? details.substring(0, 997) + "..." : details));
+        setRequestDetails(log, request);
+        auditRepository.save(log);
+    }
+
     private void saveLog(
             User user,
             String action,

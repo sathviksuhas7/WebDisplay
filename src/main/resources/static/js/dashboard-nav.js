@@ -19,7 +19,8 @@
                 { id: "home", label: "Overview", sections: ["My Profile", "#profileEditForm", "My Accounts", "Account Balance"] },
                 { id: "transfer", label: "Send Money", sections: ["Money Transfer", "Saved Beneficiaries"] },
                 { id: "history", label: "Transactions & Statements", sections: ["Transaction History", "Account Statement"] },
-                { id: "support", label: "Help & Support", sections: ["Raise a Support Ticket", "My Support Tickets"] }
+                { id: "support", label: "Help & Support", sections: ["Raise a Support Ticket", "My Support Tickets"] },
+                { id: "security", label: "Security", sections: ["#securityCenterSection"] }
             ]
         },
         employee: {
@@ -47,6 +48,7 @@
                 { id: "add-staff", label: "Add Staff", sections: ["Create Staff Account"] },
                 { id: "audit", label: "Audit History", sections: ["Audit History"] },
                 { id: "upload-security", label: "Upload Security", sections: ["#uploadSecuritySection"] },
+                { id: "security", label: "Transfer & Sign-in Security", sections: ["#securitySettingsSection", "#lockedLoginsSection"] },
                 { id: "settings", label: "Settings", sections: ["#siteThemeSettings"] }
             ]
         },
@@ -55,6 +57,7 @@
             tabs: [
                 { id: "documents", label: "ID Documents", sections: ["Pending ID Document Verification"] },
                 { id: "address", label: "Address Changes", sections: ["Pending Customer Address Changes"] },
+                { id: "risk", label: "Risk Review", sections: ["#riskReviewSection", "#frozenAccountsSection"] },
                 { id: "help", label: "Instructions", sections: ["Verification Instructions"] }
             ]
         }

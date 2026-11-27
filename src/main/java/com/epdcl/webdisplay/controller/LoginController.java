@@ -5,6 +5,7 @@ import com.epdcl.webdisplay.entity.User;
 import com.epdcl.webdisplay.entity.Role;
 import com.epdcl.webdisplay.service.impl.UserService;
 import com.epdcl.webdisplay.audit.AuditService;
+import com.epdcl.webdisplay.service.security.login.LoginProtectionService;
 
 import java.util.UUID;
 
@@ -13,6 +14,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -20,12 +23,23 @@ import org.springframework.web.bind.annotation.*;
 @Controller
 public class LoginController {
 
+    private static final Logger log = LogManager.getLogger(LoginController.class);
+
     private final UserService userService;
     private final AuditService auditService;
+    private final LoginProtectionService loginProtection;
 
-    public LoginController(UserService userService, AuditService auditService) {
+    public LoginController(UserService userService, AuditService auditService,
+                           LoginProtectionService loginProtection) {
         this.userService = userService;
         this.auditService = auditService;
+        this.loginProtection = loginProtection;
+    }
+
+    static String lockedMessage(long minutes) {
+        return "Too many failed sign-in attempts. For your security, sign-in for this username is paused for "
+                + minutes + (minutes == 1 ? " minute" : " minutes")
+                + ". If this wasn't you, please contact the Helpdesk.";
     }
 
     @GetMapping("/login")
@@ -110,9 +124,21 @@ public class LoginController {
             return "redirect:/login?csrfExpired=true";
         }
 
+        // A locked username is refused WITHOUT checking the password, so guesses
+        // made during the lock can never succeed.
+        LoginProtectionService.Status lockStatus = safeCheck(username);
+        if (lockStatus.locked()) {
+            auditService.recordLoginEvent(null, username, "LOGIN_BLOCKED_LOCKED",
+                    "Sign-in refused: username '" + abbreviate(username) + "' is temporarily locked.", request);
+            session.setAttribute("loginError", lockedMessage(lockStatus.minutesRemaining()));
+            session.setAttribute("loginUsername", username);
+            return "redirect:/login?locked=true";
+        }
+
         User user = userService.authenticateUser(username, password);
 
         if (user != null) {
+            safeRecordSuccess(username);
 
             User previousUser = (User) session.getAttribute("loggedInUser");
 
@@ -132,11 +158,56 @@ public class LoginController {
         }
 
         auditService.recordFailedLogin(username, request);
+        LoginProtectionService.Status after = safeRecordFailure(username, request);
         // Post/Redirect/Get prevents browser Back from replaying old failed-login
         // POST pages. Keep the username, but never retain the password.
-        session.setAttribute("loginError", "Invalid username or password.");
+        String message;
+        if (after.locked()) {
+            message = lockedMessage(after.minutesRemaining());
+        } else if (after.attemptsLeft() > 0 && after.attemptsLeft() <= 2) {
+            message = "Invalid username or password. " + after.attemptsLeft()
+                    + (after.attemptsLeft() == 1 ? " attempt" : " attempts")
+                    + " left before sign-in is paused for this username.";
+        } else {
+            message = "Invalid username or password.";
+        }
+        session.setAttribute("loginError", message);
         session.setAttribute("loginUsername", username);
-        return "redirect:/login?failed=true";
+        return after.locked() ? "redirect:/login?locked=true" : "redirect:/login?failed=true";
+    }
+
+    // The lockout must never make sign-in itself unavailable: if its table has a
+    // problem, log it and continue (the rate limiter still slows guessing down).
+    private LoginProtectionService.Status safeCheck(String username) {
+        try {
+            return loginProtection.check(username);
+        } catch (RuntimeException ex) {
+            log.error("Login lockout check failed: {}", ex.toString());
+            return LoginProtectionService.Status.open(0);
+        }
+    }
+
+    private LoginProtectionService.Status safeRecordFailure(String username, HttpServletRequest request) {
+        try {
+            return loginProtection.recordFailure(username, request);
+        } catch (RuntimeException ex) {
+            log.error("Could not record failed sign-in: {}", ex.toString());
+            return LoginProtectionService.Status.open(0);
+        }
+    }
+
+    private void safeRecordSuccess(String username) {
+        try {
+            loginProtection.recordSuccess(username);
+        } catch (RuntimeException ex) {
+            log.error("Could not reset failed sign-in counter: {}", ex.toString());
+        }
+    }
+
+    private static String abbreviate(String s) {
+        if (s == null) return "";
+        String t = s.trim();
+        return t.length() > 60 ? t.substring(0, 60) : t;
     }
 
     @PostMapping("/logout")

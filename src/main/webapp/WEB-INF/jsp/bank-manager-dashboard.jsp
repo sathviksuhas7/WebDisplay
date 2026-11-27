@@ -152,6 +152,7 @@
         }
     </style>
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/site-theme.css">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/css/wd-security.css">
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/numeric-inputs.css">
     <script src="${pageContext.request.contextPath}/js/site-theme.js" data-context-path="${pageContext.request.contextPath}"></script>
     <script src="${pageContext.request.contextPath}/js/numeric-inputs.js" defer></script>
@@ -245,6 +246,30 @@
              style="display:none;">
         </div>
 
+    </div>
+
+    <!-- TRANSFER RISK REVIEW -->
+    <div class="section" id="riskReviewSection">
+        <h2>Transfer Risk Review</h2>
+        <p class="muted">Completed transfers that the risk rules flagged (large amounts, first payments to someone,
+            many transfers in a few minutes, money moved right after a phone / e-mail / password change...).
+            Each one shows exactly why. Mark it fine, or freeze the sender's outgoing transfers if it looks like fraud.</p>
+        <div class="wd-inline-form">
+            <button type="button" id="riskShowOpen">Waiting for review</button>
+            <button type="button" id="riskShowClosed" class="wd-secondary">Recently closed</button>
+            <span id="riskOpenCount" class="wd-small"></span>
+        </div>
+        <p id="riskMessage" class="wd-msg" role="status"></p>
+        <div id="riskReviewList"><p class="empty">Loading...</p></div>
+    </div>
+
+    <!-- FROZEN ACCOUNTS -->
+    <div class="section" id="frozenAccountsSection">
+        <h2>Frozen Accounts</h2>
+        <p class="muted">Accounts whose outgoing transfers are frozen, by the customer ("This wasn't me") or by a
+            review. Restore transfers only after verifying the customer.</p>
+        <p id="frozenMessage" class="wd-msg" role="status"></p>
+        <div id="frozenAccountsList"><p class="empty">Loading...</p></div>
     </div>
 
     <div class="section">
@@ -768,6 +793,9 @@
     });
 
 </script>
+
+<script src="${pageContext.request.contextPath}/js/wd-security.js"
+        data-context-path="${pageContext.request.contextPath}"></script>
 
 </body>
 </html>

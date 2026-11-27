@@ -1,5 +1,7 @@
 package com.epdcl.webdisplay.repo;
 
+import java.util.List;
+import java.util.Collection;
 import com.epdcl.webdisplay.entity.AuditLog;
 
 import org.springframework.data.domain.Page;
@@ -32,4 +34,18 @@ public interface AuditLogRepository
             @Param("toDate") LocalDateTime toDate,
             Pageable pageable
     );
+
+    boolean existsByUserIdAndActionInAndCreatedAtAfter(
+            Long userId, Collection<String> actions, LocalDateTime after);
+
+    /** Sign-in history of one user (successful sign-ins carry the user id). */
+    List<AuditLog> findTop30ByUserIdAndActionInOrderByCreatedAtDesc(
+            Long userId, Collection<String> actions);
+
+    /** Failed or blocked sign-ins are recorded by the typed username. */
+    List<AuditLog> findTop30ByUsernameIgnoreCaseAndActionInOrderByCreatedAtDesc(
+            String username, Collection<String> actions);
+
+    long countByUsernameIgnoreCaseAndActionInAndCreatedAtAfter(
+            String username, Collection<String> actions, LocalDateTime after);
 }
