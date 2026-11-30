@@ -239,7 +239,7 @@ public class AccountServiceImpl implements AccountService {
     public AccountDto deposit(Long id, BigDecimal amount) {
 
         if (amount == null || amount.signum() <= 0) {
-            throw new AccountException(
+            throw new com.epdcl.webdisplay.exception.InvalidAmountException(
                     "Deposit amount must be greater than zero");
         }
         amount = Money.of(amount);
@@ -288,7 +288,7 @@ public class AccountServiceImpl implements AccountService {
     public AccountDto withdraw(Long id, BigDecimal amount) {
 
         if (amount == null || amount.signum() <= 0) {
-            throw new AccountException(
+            throw new com.epdcl.webdisplay.exception.InvalidAmountException(
                     "Withdrawal amount must be greater than zero");
         }
         amount = Money.of(amount);
@@ -630,7 +630,7 @@ public class AccountServiceImpl implements AccountService {
     public TransferResult transfer(TransferCommand c) {
 
         if (c.amount() == null || c.amount().signum() <= 0) {
-            throw new AccountException("Transfer amount must be greater than zero");
+            throw new com.epdcl.webdisplay.exception.InvalidAmountException("Transfer amount must be greater than zero");
         }
         if (c.senderAccountId() == null || c.recipientAccountId() == null) {
             throw new AccountException("Sender and recipient accounts are required");

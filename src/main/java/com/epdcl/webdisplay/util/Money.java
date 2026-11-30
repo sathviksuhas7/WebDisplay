@@ -1,6 +1,6 @@
 package com.epdcl.webdisplay.util;
 
-import com.epdcl.webdisplay.exception.AccountException;
+import com.epdcl.webdisplay.exception.InvalidAmountException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -27,27 +27,27 @@ public final class Money {
      */
     public static BigDecimal parsePositive(Object raw, String what) {
         if (raw == null) {
-            throw new AccountException(what + " is required");
+            throw new InvalidAmountException(what + " is required");
         }
         String text = raw.toString().trim();
         if (text.isEmpty()) {
-            throw new AccountException(what + " is required");
+            throw new InvalidAmountException(what + " is required");
         }
         BigDecimal value;
         try {
             value = new BigDecimal(text);
         } catch (NumberFormatException ex) {
-            throw new AccountException("Invalid " + what.toLowerCase());
+            throw new InvalidAmountException("Invalid " + what.toLowerCase());
         }
         if (value.signum() <= 0) {
-            throw new AccountException(what + " must be greater than zero");
+            throw new InvalidAmountException(what + " must be greater than zero");
         }
         BigDecimal stripped = value.stripTrailingZeros();
         if (stripped.scale() > SCALE) {
-            throw new AccountException(what + " can have at most 2 decimal places");
+            throw new InvalidAmountException(what + " can have at most 2 decimal places");
         }
         if (value.compareTo(MAX_AMOUNT) > 0) {
-            throw new AccountException(what + " is too large");
+            throw new InvalidAmountException(what + " is too large");
         }
         return value.setScale(SCALE, RoundingMode.UNNECESSARY);
     }

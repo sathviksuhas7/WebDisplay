@@ -3,16 +3,21 @@ package com.epdcl.webdisplay.service.impl;
 import java.util.List;
 import java.util.ArrayList;
 import com.epdcl.webdisplay.entity.ProfileOtpChallenge;
+import com.epdcl.webdisplay.exception.OtpCooldownException;
 import com.epdcl.webdisplay.repo.ProfileOtpChallengeRepository;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -32,14 +37,65 @@ public class ProfileOtpService {
     private final PasswordEncoder passwordEncoder;
     private final boolean logOtp;
 
+    /**
+     * Every time used by this service (expiry, resend wait, created/verified
+     * stamps) comes from this one clock. The database clock (CURRENT_TIMESTAMP)
+     * is never mixed in, so the result is the same whatever time zone MySQL and
+     * Java each run in.
+     */
+    private final Clock clock;
+
+    @Autowired
     public ProfileOtpService(
             ProfileOtpChallengeRepository repository,
             PasswordEncoder passwordEncoder,
             @Value("${app.profile-otp.log-code:false}") boolean logOtp) {
+        this(repository, passwordEncoder, logOtp, Clock.systemDefaultZone());
+    }
+
+    /** For tests: a fixed or moving clock. */
+    public ProfileOtpService(
+            ProfileOtpChallengeRepository repository,
+            PasswordEncoder passwordEncoder,
+            boolean logOtp,
+            Clock clock) {
 
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
         this.logOtp = logOtp;
+        this.clock = clock;
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock);
+    }
+
+    private Instant instant(LocalDateTime value) {
+        return value.atZone(clock.getZone()).toInstant();
+    }
+
+    /**
+     * When a challenge was issued, worked out from its expiry time. expires_at is
+     * always written by this service (issue time + OTP_EXPIRY_MINUTES) with the
+     * application clock, also for rows created before this change, whereas the
+     * old created_at column was filled by MySQL's own clock and time zone.
+     */
+    private Instant issuedAt(ProfileOtpChallenge challenge) {
+        return instant(challenge.getExpiresAt()).minus(Duration.ofMinutes(OTP_EXPIRY_MINUTES));
+    }
+
+    /** Seconds still to wait before another code may be sent, or 0 if none. */
+    long secondsUntilResendAllowed(ProfileOtpChallenge previous) {
+        if (previous == null || previous.getExpiresAt() == null) {
+            return 0;
+        }
+        Instant allowedFrom = issuedAt(previous).plusSeconds(RESEND_COOLDOWN_SECONDS);
+        Duration left = Duration.between(clock.instant(), allowedFrom);
+        if (left.isNegative() || left.isZero()) {
+            return 0;
+        }
+        // Round up so "Retry-After: N" is never too short.
+        return (left.toMillis() + 999) / 1000;
     }
 
     /**
@@ -68,19 +124,15 @@ public class ProfileOtpService {
                     "Unsupported OTP channel");
         }
 
+        // Resend wait: checked BEFORE anything is deleted or created, so a
+        // refused request leaves the current code valid and sends nothing.
         repository
                 .findFirstByUserIdAndPurposeAndChannelOrderByIdDesc(
                         userId, purpose, normalizedChannel)
                 .ifPresent(previous -> {
-                    LocalDateTime cooldownEnd =
-                            previous.getCreatedAt() == null
-                                    ? LocalDateTime.now()
-                                    : previous.getCreatedAt()
-                                    .plusSeconds(RESEND_COOLDOWN_SECONDS);
-
-                    if (LocalDateTime.now().isBefore(cooldownEnd)) {
-                        throw new IllegalStateException(
-                                "Please wait before requesting another OTP");
+                    long wait = secondsUntilResendAllowed(previous);
+                    if (wait > 0) {
+                        throw new OtpCooldownException(wait);
                     }
                 });
 
@@ -97,8 +149,9 @@ public class ProfileOtpService {
         challenge.setChannel(normalizedChannel);
         challenge.setDestination(destination.trim());
         challenge.setOtpHash(passwordEncoder.encode(otp));
-        challenge.setExpiresAt(
-                LocalDateTime.now().plusMinutes(OTP_EXPIRY_MINUTES));
+        LocalDateTime issued = now();
+        challenge.setCreatedAt(issued);
+        challenge.setExpiresAt(issued.plusMinutes(OTP_EXPIRY_MINUTES));
         challenge.setAttempts(0);
 
         repository.save(challenge);
@@ -149,7 +202,7 @@ public class ProfileOtpService {
                     "This OTP has already been used");
         }
 
-        if (LocalDateTime.now().isAfter(challenge.getExpiresAt())) {
+        if (now().isAfter(challenge.getExpiresAt())) {
             repository.delete(challenge);
             throw new IllegalStateException(
                     "OTP expired. Please request a new OTP");
@@ -178,7 +231,7 @@ public class ProfileOtpService {
                             + (MAX_ATTEMPTS - challenge.getAttempts()));
         }
 
-        challenge.setVerifiedAt(LocalDateTime.now());
+        challenge.setVerifiedAt(now());
         repository.save(challenge);
 
         return true;
@@ -218,7 +271,7 @@ public class ProfileOtpService {
                 throw new IllegalStateException("The OTP for your " + e.label()
                         + " has already been used. Please resend the OTPs.");
             }
-            if (LocalDateTime.now().isAfter(c.getExpiresAt())) {
+            if (now().isAfter(c.getExpiresAt())) {
                 repository.delete(c);
                 throw new IllegalStateException("The OTP for your " + e.label()
                         + " has expired. Please resend the OTPs.");
@@ -260,7 +313,7 @@ public class ProfileOtpService {
         }
 
         // 3) All correct: only now are they used up.
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = now();
         for (ProfileOtpChallenge c : challenges) {
             c.setVerifiedAt(now);
             repository.save(c);

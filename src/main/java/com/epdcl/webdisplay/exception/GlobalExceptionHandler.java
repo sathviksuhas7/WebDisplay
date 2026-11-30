@@ -85,6 +85,31 @@ public class GlobalExceptionHandler {
                 HttpStatus.CONFLICT);
     }
 
+    // An invalid amount (zero, negative, more than 2 decimals, not a number) is a
+    // problem with the user's input: 400 INVALID_AMOUNT, not "account not found".
+    // Spring picks this handler over the AccountException one because it is more specific.
+    @ExceptionHandler(InvalidAmountException.class)
+    public ResponseEntity<ErrorDetails> handleInvalidAmount(
+            InvalidAmountException exception,
+            WebRequest webRequest) {
+        return new ResponseEntity<>(
+                new ErrorDetails(LocalDateTime.now(), exception.getMessage(),
+                        webRequest.getDescription(false), "INVALID_AMOUNT"),
+                HttpStatus.BAD_REQUEST);
+    }
+
+    // A "Please wait before requesting another OTP" answer: 429 with Retry-After,
+    // so it is not reported as a server error (500).
+    @ExceptionHandler(OtpCooldownException.class)
+    public ResponseEntity<ErrorDetails> handleOtpCooldown(
+            OtpCooldownException exception,
+            WebRequest webRequest) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(exception.getRetryAfterSeconds()))
+                .body(new ErrorDetails(LocalDateTime.now(), exception.getMessage(),
+                        webRequest.getDescription(false), "OTP_RESEND_COOLDOWN"));
+    }
+
     // Handle AccountException
     @ExceptionHandler(AccountException.class)
     public ResponseEntity<ErrorDetails> handleAccountException(

@@ -6,6 +6,7 @@ import com.epdcl.webdisplay.entity.Employee;
 import com.epdcl.webdisplay.entity.User;
 import com.epdcl.webdisplay.repo.CustomerRepository;
 import com.epdcl.webdisplay.exception.AccountException;
+import com.epdcl.webdisplay.exception.InvalidAmountException;
 import com.epdcl.webdisplay.repo.EmployeeRepository;
 import com.epdcl.webdisplay.service.impl.AccountService;
 
@@ -209,10 +210,15 @@ public class AccountController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
+        // Missing fields are a problem with the request (400), not "account not found".
         if (request == null
                 || request.get("recipientAccountNumber") == null
-                || request.get("amount") == null) {
-            throw new AccountException("Recipient account number and amount are required");
+                || String.valueOf(request.get("recipientAccountNumber")).isBlank()) {
+            throw new TransferException(HttpStatus.BAD_REQUEST, "RECIPIENT_REQUIRED",
+                    "Recipient account number is required");
+        }
+        if (request.get("amount") == null) {
+            throw new InvalidAmountException("Transfer amount is required");
         }
 
         Customer customer = customerRepository.findByUserId(user.getId())
@@ -223,7 +229,8 @@ public class AccountController {
                 String.valueOf(request.get("recipientAccountNumber")).trim();
 
         if (recipientAccountNumber.isBlank()) {
-            throw new AccountException("Recipient account number is required");
+            throw new TransferException(HttpStatus.BAD_REQUEST, "RECIPIENT_REQUIRED",
+                    "Recipient account number is required");
         }
 
         BigDecimal amount = Money.parsePositive(request.get("amount"), "Transfer amount");

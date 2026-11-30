@@ -86,12 +86,17 @@
                name="username"
                placeholder="Enter Username"
                autocomplete="username"
+               id="loginUsername"
                value="<%= request.getAttribute("username") == null ? "" : org.springframework.web.util.HtmlUtils.htmlEscape((String) request.getAttribute("username")) %>"
-               autofocus
+               <%= request.getAttribute("username") == null || ((String) request.getAttribute("username")).isBlank() ? "autofocus" : "" %>
                required>
 
+        <%-- After a failed sign-in the username is kept and the password is empty:
+             put the cursor straight in the password box. --%>
         <input type="password" id="loginPassword" name="password"
-               placeholder="Enter Password" autocomplete="current-password" required>
+               placeholder="Enter Password" autocomplete="current-password"
+               <%= request.getAttribute("username") == null || ((String) request.getAttribute("username")).isBlank() ? "" : "autofocus" %>
+               required>
 
         <button type="submit">Login</button>
 
@@ -112,6 +117,26 @@
             if (k && k.indexOf("webdisplay.tab.") === 0) sessionStorage.removeItem(k);
         }
     } catch (e) { /* storage unavailable: nothing to forget */ }
+
+    // After a failed sign-in (username kept, error shown): clear any password the
+    // browser put back and focus the password box. Nothing else on the form changes,
+    // so the CSRF token, lockout and rate limiting work exactly as before.
+    // Runs after DOMContentLoaded, i.e. after the deferred password-toggle.js has
+    // wrapped the field (moving an element in the page drops its focus).
+    (function () {
+        function focusPassword() {
+            var user = document.getElementById("loginUsername");
+            var pass = document.getElementById("loginPassword");
+            if (!user || !pass || !user.value) return;
+            pass.value = "";
+            pass.focus();
+        }
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", focusPassword);
+        } else {
+            focusPassword();
+        }
+    })();
 
     (function () {
         "use strict";

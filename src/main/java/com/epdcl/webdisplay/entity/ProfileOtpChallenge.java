@@ -38,7 +38,9 @@ public class ProfileOtpChallenge {
     @Column(name = "verified_at")
     private LocalDateTime verifiedAt;
 
-    @Column(name = "created_at", insertable = false, updatable = false)
+    // Written by the application (same clock as expires_at); the column keeps its
+    // database default for rows inserted any other way.
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
     public Long getId() { return id; }
@@ -71,4 +73,5 @@ public class ProfileOtpChallenge {
     public void setVerifiedAt(LocalDateTime verifiedAt) { this.verifiedAt = verifiedAt; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

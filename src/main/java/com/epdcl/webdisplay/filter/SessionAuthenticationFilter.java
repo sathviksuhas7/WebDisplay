@@ -58,6 +58,10 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
         }
 
         return path.equals("/")
+                // Chrome DevTools asks for this file whenever DevTools is open.
+                // Nothing is served there; it simply gets "not found". Only this
+                // exact path is public: the rest of /.well-known/ stays protected.
+                || path.equals("/.well-known/appspecific/com.chrome.devtools.json")
                 || path.equals("/login")
                 || path.equals("/register")
                 || path.startsWith("/css/")
@@ -400,7 +404,11 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             HttpSession session) throws IOException {
 
-        if (session != null) {
+        // Only end a session that belonged to a signed-in user. An anonymous
+        // session holds the login form's CSRF token: ending it because the browser
+        // asked for some other address (Chrome DevTools does this whenever it is
+        // open) made every login fail with "Your login page has expired".
+        if (session != null && session.getAttribute("loggedInUser") != null) {
             session.invalidate();
         }
 
