@@ -56,13 +56,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
     static final Rule TRANSFER = new Rule("transfer", 6, Duration.ofMinutes(1));
     // Recipient lookups reveal account holder names: stop enumeration.
     static final Rule RECIPIENT_LOOKUP = new Rule("recipient-lookup", 10, Duration.ofMinutes(1));
+    // Scam Shield answers: one per transfer attempt; stop scripted probing.
+    static final Rule SCAM_CHECK = new Rule("scam-check", 10, Duration.ofMinutes(1));
+    // TrustCircle: invitations (stop spamming other customers) and every other TrustCircle action.
+    static final Rule TRUST_INVITE = new Rule("trust-invite", 5, Duration.ofHours(1));
+    static final Rule TRUST_DECISION = new Rule("trust-decision", 20, Duration.ofMinutes(1));
     // "This wasn't me" reports raise a ticket each time.
     static final Rule SECURITY_REPORT = new Rule("security-report", 3, Duration.ofMinutes(10));
     // Everything else under /api.
     static final Rule API = new Rule("api", 240, Duration.ofMinutes(1));
 
     private final ClientRateLimiter limiter;
-    private final Rule login, otpSend, transfer, recipientLookup, securityReport, api;
+    private final Rule login, otpSend, transfer, recipientLookup, securityReport, scamCheck, trustInvite, trustDecision, api;
     private final boolean enabled;
     private final boolean trustForwardedFor;
     // Log the first rejection per client and rule each minute, not every one.
@@ -89,10 +94,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.transfer = configured(env, TRANSFER);
         this.recipientLookup = configured(env, RECIPIENT_LOOKUP);
         this.securityReport = configured(env, SECURITY_REPORT);
+        this.scamCheck = configured(env, SCAM_CHECK);
+        this.trustInvite = configured(env, TRUST_INVITE);
+        this.trustDecision = configured(env, TRUST_DECISION);
         this.api = configured(env, API);
-        log.info("Rate limits: login {}, otp-send {}, transfer {}, recipient-lookup {}, security-report {}, api {}",
+        log.info("Rate limits: login {}, otp-send {}, transfer {}, recipient-lookup {}, security-report {}, scam-check {}, "
+                        + "trust-invite {}, trust-decision {}, api {}",
                 login.describe(), otpSend.describe(), transfer.describe(), recipientLookup.describe(),
-                securityReport.describe(), api.describe());
+                securityReport.describe(), scamCheck.describe(), trustInvite.describe(), trustDecision.describe(),
+                api.describe());
     }
 
     /** Reads "app.ratelimit.<name>=<limit>/<period>" (period like 30s, 1m, 10m, 1h); default if absent. */
@@ -143,6 +153,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/accounts/recipient/")) {
             return RECIPIENT_LOOKUP.name();
         }
+        if (post && path.equals("/api/customer/scam-check")) {
+            return SCAM_CHECK.name();
+        }
+        if (post && path.equals("/api/customer/trust-circle/invite")) {
+            return TRUST_INVITE.name();
+        }
+        if (post && path.startsWith("/api/customer/trust-circle/")) {
+            // approve / decline / code, accept / decline / step down, cancel, threshold, remove ...
+            return TRUST_DECISION.name();
+        }
         if (post && path.equals("/api/customer/security/not-me")) {
             return SECURITY_REPORT.name();
         }
@@ -161,8 +181,27 @@ public class RateLimitFilter extends OncePerRequestFilter {
             case "transfer" -> transfer;
             case "recipient-lookup" -> recipientLookup;
             case "security-report" -> securityReport;
+            case "scam-check" -> scamCheck;
+            case "trust-invite" -> trustInvite;
+            case "trust-decision" -> trustDecision;
             default -> api;
         };
+    }
+
+    // Incident response (optional so existing constructors and tests stay the same).
+    private com.epdcl.webdisplay.service.security.incident.SecurityEventCounter eventCounter;
+    private com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setIncidentResponse(com.epdcl.webdisplay.service.security.incident.SecurityEventCounter eventCounter,
+                             com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency) {
+        this.eventCounter = eventCounter;
+        this.emergency = emergency;
+    }
+
+    /** Emergency Mode "Strict sign-in": half the normal sign-in allowance per IP (own counters). */
+    Rule strictLogin() {
+        return new Rule("login-strict", Math.max(1, login.limit() / 2), login.period());
     }
 
     @Override
@@ -171,6 +210,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         String path = request.getServletPath();
         Rule rule = ruleFor(request.getMethod(), path);
+        if (rule == login && emergency != null && emergency.get().strictLogin()) {
+            rule = strictLogin();
+        }
         if (rule == null) {
             chain.doFilter(request, response);
             return;
@@ -185,6 +227,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         logOnce(rule, client, path, decision);
+        if (eventCounter != null) {
+            eventCounter.record("RATE_LIMITED", client);
+        }
         long wait = decision.retryAfterSeconds();
         response.setHeader("Retry-After", String.valueOf(wait));
         String message = "Too many requests. Please wait " + humanWait(wait) + " and try again.";
@@ -260,6 +305,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     /** Rules in matching order (used by tests and documentation). */
     List<Rule> rules() {
-        return List.of(login, otpSend, transfer, recipientLookup, securityReport, api);
+        return List.of(login, otpSend, transfer, recipientLookup, securityReport, scamCheck, trustInvite, trustDecision, api);
     }
 }

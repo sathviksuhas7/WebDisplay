@@ -20,7 +20,7 @@
                 { id: "transfer", label: "Send Money", sections: ["Money Transfer", "Saved Beneficiaries"] },
                 { id: "history", label: "Transactions & Statements", sections: ["Transaction History", "Account Statement"] },
                 { id: "support", label: "Help & Support", sections: ["Raise a Support Ticket", "My Support Tickets"] },
-                { id: "security", label: "Security", sections: ["#securityCenterSection"] }
+                { id: "security", label: "Security", sections: ["#securityCenterSection", "#trustCircleSection"] }
             ]
         },
         employee: {
@@ -48,6 +48,8 @@
                 { id: "add-staff", label: "Add Staff", sections: ["Create Staff Account"] },
                 { id: "audit", label: "Audit History", sections: ["Audit History"] },
                 { id: "upload-security", label: "Upload Security", sections: ["#uploadSecuritySection"] },
+                { id: "incident", label: "Incident Response", sections: ["#securityAlertsSection", "#emergencyModeSection", "#accessControlSection", "#backupStatusSection"] },
+                { id: "scheduler", label: "Job Scheduler", sections: ["#jobSchedulerSection"] },
                 { id: "security", label: "Transfer & Sign-in Security", sections: ["#securitySettingsSection", "#lockedLoginsSection"] },
                 { id: "settings", label: "Settings", sections: ["#siteThemeSettings"] }
             ]
@@ -57,7 +59,7 @@
             tabs: [
                 { id: "documents", label: "ID Documents", sections: ["Pending ID Document Verification"] },
                 { id: "address", label: "Address Changes", sections: ["Pending Customer Address Changes"] },
-                { id: "risk", label: "Risk Review", sections: ["#riskReviewSection", "#frozenAccountsSection"] },
+                { id: "risk", label: "Risk Review", sections: ["#scamAlertsSection", "#riskReviewSection", "#frozenAccountsSection"] },
                 { id: "help", label: "Instructions", sections: ["Verification Instructions"] }
             ]
         }

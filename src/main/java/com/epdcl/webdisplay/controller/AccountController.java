@@ -13,6 +13,10 @@ import com.epdcl.webdisplay.service.impl.AccountService;
 import com.epdcl.webdisplay.audit.AuditService;
 import com.epdcl.webdisplay.entity.Customer;
 import com.epdcl.webdisplay.exception.TransferException;
+import com.epdcl.webdisplay.service.security.scam.ScamCheckRequiredException;
+import com.epdcl.webdisplay.service.security.scam.ScamShieldService;
+import com.epdcl.webdisplay.service.security.trust.TrustCircleService;
+import com.epdcl.webdisplay.service.security.trust.TrustedApprovalRequiredException;
 import com.epdcl.webdisplay.service.security.transfer.TransferOtpRequiredException;
 import com.epdcl.webdisplay.service.security.transfer.TransferOtpService;
 import com.epdcl.webdisplay.util.Money;
@@ -56,6 +60,22 @@ public class AccountController {
         this.customerRepository = customerRepository;
         this.transferOtpService = transferOtpService;
         this.auditService = auditService;
+    }
+
+    // TrustCircle (optional so existing constructors and tests stay the same).
+    private TrustCircleService trustCircle;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTrustCircle(TrustCircleService trustCircle) {
+        this.trustCircle = trustCircle;
+    }
+
+    // Scam Shield (optional so existing constructors and tests stay the same).
+    private ScamShieldService scamShield;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setScamShield(ScamShieldService scamShield) {
+        this.scamShield = scamShield;
     }
 
     // Add Account
@@ -266,7 +286,8 @@ public class AccountController {
         try {
             result = accountService.transfer(new AccountService.TransferCommand(
                     id, customer.getCustomerId(), user.getId(), recipientAccountId,
-                    recipientAccountNumber, amount, idempotencyKey, challengeId));
+                    recipientAccountNumber, amount, idempotencyKey, challengeId,
+                    text(request.get("scamCheckId")), text(request.get("trustedApprovalId"))));
         } catch (TransferException refused) {
             // No money moved. Recorded so the customer (Security Center) and the bank
             // manager (Risk Review > Refused attempts) can see blocked attempts too.
@@ -274,6 +295,40 @@ public class AccountController {
                     refused.getCode() + ": " + refused.getMessage() + " (transfer of " + amount.toPlainString()
                             + " to account " + mask(recipientAccountNumber) + ")", httpRequest);
             throw refused;
+        } catch (TrustedApprovalRequiredException needsApproval) {
+            // TrustCircle: no money moved and NO one-time code was sent. The approval
+            // request is created (or reused) in its own transaction, bound to the
+            // exact transfer the service validated (including its request ID).
+            if (trustCircle == null) {
+                throw new IllegalStateException("TrustCircle is not available");
+            }
+            Map<String, Object> body = new LinkedHashMap<>(
+                    trustCircle.request(user, customer.getCustomerId(), needsApproval, httpRequest));
+            body.put("code", "TRUSTED_APPROVAL_REQUIRED");
+            body.put("trustedApprovalRequired", true);
+            body.put("threshold", needsApproval.getThreshold());
+            body.put("message", "Payments above Rs " + needsApproval.getThreshold().toPlainString()
+                    + " need your trusted person's approval.");
+            return ResponseEntity.status(HttpStatus.PRECONDITION_REQUIRED).body(body);
+        } catch (ScamCheckRequiredException needsCheck) {
+            // Scam Shield: no money moved and NO one-time code was sent. The check is
+            // issued in its own transaction (the transfer's transaction rolled back),
+            // bound to the sender / recipient / amount the transfer validated.
+            if (scamShield == null) {
+                throw new IllegalStateException("Scam Shield is not available");
+            }
+            ScamShieldService.Issued issued = scamShield.issue(user.getId(), customer.getCustomerId(),
+                    needsCheck.getSenderAccountId(), needsCheck.getRecipientAccountNumber(), needsCheck.getAmount());
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("code", "SCAM_CHECK_REQUIRED");
+            body.put("scamCheckRequired", true);
+            body.put("checkId", issued.checkId());
+            body.put("expiresInSeconds", issued.expiresInSeconds());
+            body.put("reasons", needsCheck.getReasons());
+            body.put("questions", ScamShieldService.questions());
+            body.put("warning", ScamShieldService.WARNING);
+            body.put("message", "Before this payment, please answer three quick safety questions.");
+            return ResponseEntity.status(HttpStatus.PRECONDITION_REQUIRED).body(body);
         } catch (TransferOtpRequiredException needsCode) {
             String destination = customer.getPhone() != null && !customer.getPhone().isBlank()
                     ? customer.getPhone() : user.getEmail();
@@ -283,6 +338,7 @@ public class AccountController {
                             + amount.toPlainString() + " to account " + mask(recipientAccountNumber)
                             + " (" + String.join(" ", needsCode.getReasons()) + ")", httpRequest);
             Map<String, Object> body = new LinkedHashMap<>();
+            body.put("code", "OTP_REQUIRED");
             body.put("otpRequired", true);
             body.put("challengeId", issued.challengeId());
             body.put("sentTo", issued.sentTo());

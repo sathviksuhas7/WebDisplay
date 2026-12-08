@@ -10,6 +10,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByUsername(String username);
 
+    /** Accounts an admin has blocked and whose block is still in force. */
+    java.util.List<User> findByBlockedUntilAfterOrderByBlockedUntilDesc(java.time.LocalDateTime now);
+
     boolean existsByUsername(String username);
 
     boolean existsByEmail(String email);

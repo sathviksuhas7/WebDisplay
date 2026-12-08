@@ -6,5 +6,7 @@ public enum OtpPurpose {
     EMAIL_OLD,
     EMAIL_NEW,
     PHONE_FOR_EMAIL,
-    TRANSFER
+    TRANSFER,
+    /** A trusted person's code for approving someone else's payment (TrustCircle). */
+    TRUSTED_APPROVAL
 }

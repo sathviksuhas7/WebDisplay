@@ -26,7 +26,18 @@ public class SecureDocumentStorage {
                     PosixFilePermission.OWNER_WRITE
             );
 
+    /** Stores a document for its owning customer (encrypted and bound to file name + customer). */
+    public Path save(Path directory, String filename, byte[] bytes, Long ownerCustomerId)
+            throws IOException {
+        return write(directory, filename, bytes, ownerCustomerId);
+    }
+
     public Path save(Path directory, String filename, byte[] bytes)
+            throws IOException {
+        return write(directory, filename, bytes, null);
+    }
+
+    private Path write(Path directory, String filename, byte[] bytes, Long ownerCustomerId)
             throws IOException {
 
         Files.createDirectories(directory);
@@ -46,9 +57,12 @@ public class SecureDocumentStorage {
         }
 
         try {
+            // Accepted documents are stored encrypted (AES-256-GCM) when a cipher is configured.
+            byte[] stored = cipher == null ? bytes
+                    : cipher.encrypt(destination.getFileName().toString(), ownerCustomerId, bytes);
             Files.write(
                     destination,
-                    bytes,
+                    stored,
                     StandardOpenOption.CREATE_NEW,
                     StandardOpenOption.WRITE
             );
@@ -60,6 +74,32 @@ public class SecureDocumentStorage {
             Files.deleteIfExists(destination);
             throw ex;
         }
+    }
+
+    /**
+     * Reads a stored document: encrypted files are decrypted and integrity-checked,
+     * older unencrypted files are returned as they are (so both work during migration).
+     */
+    public byte[] read(Path file, Long ownerCustomerId) throws IOException {
+        if (Files.isSymbolicLink(file) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Document file not found.");
+        }
+        byte[] stored = Files.readAllBytes(file);
+        if (cipher == null) {
+            if (DocumentCipher.isEncrypted(stored)) {
+                throw new IOException("This document is encrypted but document encryption is turned off.");
+            }
+            return stored;
+        }
+        return cipher.decrypt(file.getFileName().toString(), ownerCustomerId, stored);
+    }
+
+    // Encryption at rest (optional so existing constructors and tests stay the same).
+    private DocumentCipher cipher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCipher(DocumentCipher cipher) {
+        this.cipher = cipher != null && cipher.isEnabled() ? cipher : null;
     }
 
     public void deleteOnRollback(Path file) {

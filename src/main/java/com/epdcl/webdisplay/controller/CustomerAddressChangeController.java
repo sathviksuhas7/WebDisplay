@@ -204,7 +204,8 @@ public class CustomerAddressChangeController {
         Path destination = secureDocumentStorage.save(
                 uploadDirectory,
                 storedName,
-                validated.bytes()
+                validated.bytes(),
+                customer.getCustomerId()
         );
 
         secureDocumentStorage.deleteOnRollback(destination);
@@ -288,7 +289,13 @@ public class CustomerAddressChangeController {
             default -> MediaType.APPLICATION_OCTET_STREAM;
         };
 
-        Resource resource = new FileSystemResource(file);
+        Resource resource;
+        try {
+            resource = new com.epdcl.webdisplay.service.security.upload.DecryptedDocument(
+                    secureDocumentStorage.read(file, change.getCustomerId()), file.getFileName().toString());
+        } catch (java.io.IOException ex) {
+            throw new IllegalArgumentException("Address proof could not be read: " + ex.getMessage());
+        }
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,

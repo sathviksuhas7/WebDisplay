@@ -53,12 +53,26 @@ public class BeneficiaryController {
                 beneficiaryService.getMyBeneficiaries(user.getId()));
     }
 
+    // Incident response: Emergency Mode can pause new beneficiaries.
+    private com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEmergencyMode(com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency) {
+        this.emergency = emergency;
+    }
+
     @PostMapping
     public ResponseEntity<BeneficiaryDto> addBeneficiary(
             @RequestBody Map<String, String> request,
             HttpSession session) {
 
         User user = getCustomerUser(session);
+
+        if (emergency != null && (emergency.get().pauseNewRecipients() || emergency.get().pauseAllTransfers())) {
+            throw new com.epdcl.webdisplay.exception.TransferException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "NEW_RECIPIENTS_PAUSED",
+                    "Adding new beneficiaries is temporarily paused for security reasons. Please try again later.");
+        }
 
         BeneficiaryDto beneficiary =
                 beneficiaryService.addBeneficiary(

@@ -648,7 +648,7 @@
         };
 
         if (csrfElement && csrfElement.content) {
-            headers["X-CSRF-TOKEN"] = csrfElement.content;
+            headers["X--TOKEN"] = csrfElement.content;
         }
 
         const response = await fetch(api + url, {
@@ -1863,6 +1863,7 @@ async function loadRemarks() {
 
             if (isManager) {
                 window.setInterval(async function() {
+                    if (document.visibilityState === "hidden") return;
                     try {
                         await refreshTicketData();
                     } catch (error) {

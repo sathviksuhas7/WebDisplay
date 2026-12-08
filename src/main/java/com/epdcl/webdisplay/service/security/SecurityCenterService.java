@@ -54,7 +54,14 @@ public class SecurityCenterService {
             "LOGIN", "SESSION_REPLACED", "PASSWORD_CHANGED", "CUSTOMER_PHONE_UPDATED", "CUSTOMER_EMAIL_UPDATED",
             "TRANSFER_SENT", "TRANSFER_OTP_SENT", "TRANSFER_REFUSED", "TRANSFER_OTP_FAILED",
             "SECURITY_REPORTED_NOT_ME", "TRANSFERS_FROZEN",
-            "TRANSFERS_UNFROZEN", "BENEFICIARY_ADDED", "BENEFICIARY_DELETED");
+            "TRANSFERS_UNFROZEN", "BENEFICIARY_ADDED", "BENEFICIARY_DELETED",
+            "SCAM_CHECK_PASSED", "SCAM_CHECK_BLOCKED",
+            "TRUSTED_PERSON_INVITED", "TRUSTED_PERSON_INVITATION_RECEIVED", "TRUSTED_PERSON_ACCEPTED",
+            "TRUSTED_PERSON_DECLINED", "TRUSTED_PERSON_INVITE_CANCELLED", "TRUSTED_PERSON_THRESHOLD_CHANGE_REQUESTED",
+            "TRUSTED_PERSON_REMOVAL_REQUESTED", "TRUSTED_PERSON_CHANGE_CANCELLED", "TRUSTED_PERSON_STEPPED_DOWN",
+            "TRUSTED_PERSON_REMOVED", "TRUSTED_APPROVAL_REQUESTED", "TRUSTED_APPROVAL_APPROVED",
+            "TRUSTED_APPROVAL_REJECTED", "TRUSTED_APPROVAL_CANCELLED", "TRUSTED_APPROVAL_GIVEN",
+            "TRUSTED_APPROVAL_DECLINED");
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH);
 
@@ -87,6 +94,15 @@ public class SecurityCenterService {
     }
 
     // ------------------------------------------------------------ overview
+
+
+    // Incident response (optional so existing constructors and tests stay the same).
+    private com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEmergencyMode(com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency) {
+        this.emergency = emergency;
+    }
 
     @Transactional(readOnly = true)
     public Map<String, Object> overview(User user, Customer customer) {
@@ -140,6 +156,8 @@ public class SecurityCenterService {
         limits.put("dailyLimit", s.dailyLimit());
         limits.put("otpThreshold", s.otpThreshold());
         out.put("limits", limits);
+        // Emergency Security Mode notice for the customer banner ("" when everything is normal).
+        out.put("securityNotice", emergency == null ? "" : emergency.get().noticeForCustomers());
         return out;
     }
 
@@ -173,6 +191,24 @@ public class SecurityCenterService {
             case "SECURITY_REPORTED_NOT_ME" -> "You reported unrecognised activity";
             case "TRANSFERS_FROZEN" -> "Outgoing transfers frozen";
             case "TRANSFERS_UNFROZEN" -> "Outgoing transfers restored";
+            case "SCAM_CHECK_PASSED" -> "Safety questions answered before a transfer";
+            case "SCAM_CHECK_BLOCKED" -> "Payment stopped by the scam safety questions";
+            case "TRUSTED_PERSON_INVITED" -> "TrustCircle: trusted person invited";
+            case "TRUSTED_PERSON_INVITATION_RECEIVED" -> "TrustCircle: someone asked you to be their trusted person";
+            case "TRUSTED_PERSON_ACCEPTED" -> "TrustCircle: trusted person accepted";
+            case "TRUSTED_PERSON_DECLINED" -> "TrustCircle: invitation declined";
+            case "TRUSTED_PERSON_INVITE_CANCELLED" -> "TrustCircle: invitation cancelled";
+            case "TRUSTED_PERSON_THRESHOLD_CHANGE_REQUESTED" -> "TrustCircle: approval amount change requested";
+            case "TRUSTED_PERSON_REMOVAL_REQUESTED" -> "TrustCircle: removal requested";
+            case "TRUSTED_PERSON_CHANGE_CANCELLED" -> "TrustCircle: pending change cancelled";
+            case "TRUSTED_PERSON_STEPPED_DOWN" -> "TrustCircle: trusted person stepped down";
+            case "TRUSTED_PERSON_REMOVED" -> "TrustCircle ended";
+            case "TRUSTED_APPROVAL_REQUESTED" -> "TrustCircle: approval requested for a payment";
+            case "TRUSTED_APPROVAL_APPROVED" -> "TrustCircle: your payment was approved";
+            case "TRUSTED_APPROVAL_REJECTED" -> "TrustCircle: your payment was declined";
+            case "TRUSTED_APPROVAL_CANCELLED" -> "TrustCircle: approval request cancelled";
+            case "TRUSTED_APPROVAL_GIVEN" -> "TrustCircle: you approved a payment";
+            case "TRUSTED_APPROVAL_DECLINED" -> "TrustCircle: you declined a payment";
             case "BENEFICIARY_ADDED" -> "Beneficiary added";
             case "BENEFICIARY_DELETED" -> "Beneficiary removed";
             default -> action;
@@ -183,7 +219,8 @@ public class SecurityCenterService {
         return switch (action == null ? "" : action) {
             case "FAILED_LOGIN", "LOGIN_BLOCKED_LOCKED", "SESSION_REPLACED", "TRANSFER_REFUSED",
                  "TRANSFER_OTP_FAILED", "PASSWORD_CONFIRM_FAILED" -> "warning";
-            case "LOGIN_LOCKED", "SECURITY_REPORTED_NOT_ME", "TRANSFERS_FROZEN" -> "danger";
+            case "LOGIN_LOCKED", "SECURITY_REPORTED_NOT_ME", "TRANSFERS_FROZEN", "SCAM_CHECK_BLOCKED",
+                 "TRUSTED_PERSON_STEPPED_DOWN", "TRUSTED_APPROVAL_REJECTED" -> "danger";
             default -> "info";
         };
     }

@@ -34,6 +34,36 @@ public final class TransferRules {
         return reasons;
     }
 
+    // ------------------------------------------------------------ Scam Shield
+
+    /**
+     * Why this transfer needs the Scam Shield safety questions (empty = none).
+     * Uses only facts known BEFORE the money moves. Small payments to people the
+     * customer has paid before never get the questions.
+     */
+    public static List<String> scamCheckReasons(boolean newRecipient, BigDecimal amount, BigDecimal balanceBefore,
+                                                boolean recentSecurityChange,
+                                                BigDecimal otpThreshold, BigDecimal reviewThreshold) {
+        List<String> reasons = new ArrayList<>();
+        BigDecimal half = otpThreshold.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+        if (newRecipient && amount.compareTo(otpThreshold) >= 0) {
+            reasons.add("First payment of " + rupees(amount) + " to this account.");
+        }
+        if (amount.compareTo(reviewThreshold) >= 0) {
+            reasons.add(rupees(amount) + " is a large amount.");
+        }
+        if (balanceBefore != null && balanceBefore.signum() > 0 && amount.compareTo(half) >= 0
+                && amount.multiply(BigDecimal.TEN).compareTo(balanceBefore.multiply(BigDecimal.valueOf(9))) >= 0) {
+            reasons.add("This moves almost all of your balance.");
+        }
+        // Same amount condition as the AFTER_SECURITY_CHANGE risk rule, so small
+        // everyday payments are never interrupted.
+        if (recentSecurityChange && amount.compareTo(half) >= 0) {
+            reasons.add("Your phone, e-mail or password changed, or sign-in was locked, in the last 24 hours.");
+        }
+        return reasons;
+    }
+
     // ------------------------------------------------------------ risk
 
     /** Facts about one transfer, gathered while the accounts are locked. */

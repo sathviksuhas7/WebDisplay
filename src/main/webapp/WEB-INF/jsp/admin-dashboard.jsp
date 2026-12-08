@@ -242,6 +242,9 @@
 
 <div class="container">
 
+    <!-- INCIDENT BANNER: open attack alerts / Emergency Mode, refreshed every 30 seconds -->
+    <div id="incidentBanner" class="wd-alert" role="alert" hidden></div>
+
     <!-- SITE-WIDE THEME SETTINGS -->
     <div class="card" id="siteThemeSettings">
         <h3>Site-Wide Appearance</h3>
@@ -282,6 +285,125 @@
         </div>
         <button type="button" id="saveSecuritySettings">Save security settings</button>
         <p id="securitySettingsMessage" class="wd-msg" role="status"></p>
+    </div>
+
+    <!-- ATTACK ALERTS -->
+    <div class="card" id="securityAlertsSection">
+        <h3>Attack Alerts</h3>
+        <p>Checked every minute: spikes in failed sign-ins, locked usernames, wrong transfer codes, refused transfers,
+            blocked uploads, "This wasn't me" reports, rate-limit refusals, and missing backups.</p>
+        <div class="wd-inline-form">
+            <button type="button" id="alertsShowOpen">Open alerts</button>
+            <button type="button" id="alertsShowAll" class="wd-secondary">Last 50</button>
+            <button type="button" id="alertsCheckNow" class="wd-secondary">Check now</button>
+        </div>
+        <p id="alertsMessage" class="wd-msg" role="status"></p>
+        <div id="alertsList"></div>
+    </div>
+
+    <!-- EMERGENCY SECURITY MODE -->
+    <div class="card" id="emergencyModeSection">
+        <h3>Emergency Security Mode</h3>
+        <p>Turn on only what the attack needs. Signing in, viewing accounts and statements, the Security Center,
+            "This wasn't me", Helpdesk and all staff work always keep working. Every change is recorded.</p>
+        <div class="wd-switches">
+            <label><input type="checkbox" id="em_pauseNewRecipients"> <strong>Pause transfers to new recipients</strong>
+                <span class="wd-small">Also pauses adding beneficiaries. Payments to people paid before still work.</span></label>
+            <label><input type="checkbox" id="em_otpAllTransfers"> <strong>One-time code for every transfer</strong>
+                <span class="wd-small">Even small transfers to known recipients.</span></label>
+            <label><input type="checkbox" id="em_strictLogin"> <strong>Strict sign-in</strong>
+                <span class="wd-small">Lock after 3 wrong passwords (first lock at least 15 minutes) and half the sign-in rate limit.</span></label>
+            <label><input type="checkbox" id="em_pauseAllTransfers"> <strong>Pause ALL transfers</strong>
+                <span class="wd-small">Strongest option: no money can be sent until this is turned off.</span></label>
+        </div>
+        <label for="em_customerNotice" class="wd-label">Notice shown to customers while any switch is on</label>
+        <input id="em_customerNotice" maxlength="250" class="wd-wide-input"
+               placeholder="For your security, some services are temporarily restricted. Your money is safe.">
+        <div class="wd-inline-form">
+            <button type="button" id="saveEmergencyMode">Apply</button>
+            <button type="button" id="emergencyAllOff" class="wd-secondary">Back to normal (all off)</button>
+        </div>
+        <p id="emergencyMessage" class="wd-msg" role="status"></p>
+    </div>
+
+    <!-- KICK OUT AND BLOCK -->
+    <div class="card" id="accessControlSection">
+        <h3>Sign Out &amp; Block</h3>
+        <p>Takes effect on the attacker's next request. Unblock only after confirming the person's identity.</p>
+        <h4>Sign out</h4>
+        <div class="wd-inline-form">
+            <input id="ac_signOutUsername" placeholder="Username" maxlength="100">
+            <button type="button" id="ac_signOutUser">Sign out this user</button>
+            <button type="button" id="ac_signOutEveryone" class="wd-danger">Sign out everyone</button>
+        </div>
+        <h4>Block an account</h4>
+        <div class="wd-inline-form">
+            <input id="ac_blockUsername" placeholder="Username" maxlength="100">
+            <input id="ac_blockUserMinutes" placeholder="Minutes (e.g. 60)" inputmode="numeric" maxlength="5">
+            <input id="ac_blockUserReason" placeholder="Reason" maxlength="250">
+            <button type="button" id="ac_blockUser">Block account</button>
+        </div>
+        <h4>Block an IP address</h4>
+        <div class="wd-inline-form">
+            <input id="ac_blockIp" placeholder="IP address, e.g. 203.0.113.7" maxlength="45">
+            <input id="ac_blockIpMinutes" placeholder="Minutes (e.g. 60)" inputmode="numeric" maxlength="5">
+            <input id="ac_blockIpReason" placeholder="Reason" maxlength="250">
+            <button type="button" id="ac_blockIpButton">Block IP</button>
+        </div>
+        <p id="accessControlMessage" class="wd-msg" role="status"></p>
+        <div id="blocksList"></div>
+    </div>
+
+    <!-- BACKUP STATUS -->
+    <div class="card" id="backupStatusSection">
+        <h3>Backups</h3>
+        <p>Encrypted backups are made by <code>ops/backup.sh</code> (scheduled with cron) and restored with
+            <code>ops/restore.sh</code>. See <code>docs/INCIDENT-RUNBOOK.md</code>.</p>
+        <div id="backupStatus" class="wd-small">Loading...</div>
+    </div>
+
+    <!-- JOB SCHEDULER: admins schedule jobs without code changes -->
+    <div class="card" id="jobSchedulerSection">
+        <h3>Job Scheduler</h3>
+        <p>Choose a job, set when it runs, and save. What each job does is fixed in code; here you only decide
+            when it runs and with which details. Changes take effect within 10 seconds, with no restart.</p>
+
+        <div class="wd-sched-form">
+            <input type="hidden" id="js_id">
+            <div class="wd-sched-row">
+                <label for="js_name" class="wd-label">Name</label>
+                <input id="js_name" maxlength="100" placeholder="e.g. Nightly transaction report">
+            </div>
+            <div class="wd-sched-row">
+                <label for="js_type" class="wd-label">Job</label>
+                <select id="js_type"></select>
+                <span id="js_typeHelp" class="wd-small"></span>
+            </div>
+            <div id="js_params"></div>
+            <div class="wd-sched-row">
+                <label for="js_scheduleType" class="wd-label">When</label>
+                <select id="js_scheduleType">
+                    <option value="DAILY">Every day at</option>
+                    <option value="ONCE">Once, on</option>
+                    <option value="EVERY_MINUTES">Every N minutes</option>
+                </select>
+                <input id="js_timeOfDay" type="time" value="01:00" aria-label="Time of day">
+                <input id="js_runAt" type="datetime-local" aria-label="Date and time" hidden>
+                <input id="js_interval" inputmode="numeric" maxlength="4" placeholder="Minutes (1-1440)" aria-label="Every how many minutes" hidden>
+            </div>
+            <div class="wd-inline-form">
+                <button type="button" id="js_save">Save job</button>
+                <button type="button" id="js_cancelEdit" class="wd-secondary" hidden>Cancel editing</button>
+            </div>
+            <p id="js_message" class="wd-msg" role="status"></p>
+        </div>
+
+        <h4>Jobs <span id="js_server" class="wd-small"></span></h4>
+        <div id="js_jobs" class="wd-small">Loading...</div>
+
+        <h4>Run history <span id="js_historyFor" class="wd-small">(all jobs, latest 50)</span>
+            <button type="button" id="js_historyAll" class="wd-secondary" hidden>Show all jobs</button></h4>
+        <div id="js_runs" class="wd-small">Loading...</div>
     </div>
 
     <!-- LOCKED SIGN-INS -->
@@ -1221,6 +1343,8 @@
 </script>
 
 <script src="${pageContext.request.contextPath}/js/wd-security.js"
+        data-context-path="${pageContext.request.contextPath}"></script>
+<script src="${pageContext.request.contextPath}/js/wd-scheduler.js"
         data-context-path="${pageContext.request.contextPath}"></script>
 
 </body>

@@ -22,6 +22,12 @@ public final class LoginControllerAccess {
         return new LoginControllerAccess(new LoginController(users, audit, protection));
     }
 
+    /** Turns on the admin account-block check (incident response). */
+    public LoginControllerAccess withAccessControl(com.epdcl.webdisplay.service.security.incident.AccessControlService a) {
+        controller.setAccessControl(a);
+        return this;
+    }
+
     public String login(String username, String password, String csrf, HttpSession session) {
         var request = Fakes.request("POST", "/login", "203.0.113.50", session,
                 Map.of("username", username), Map.of("User-Agent", "JUnit"));

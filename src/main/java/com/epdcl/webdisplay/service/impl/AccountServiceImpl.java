@@ -644,6 +644,16 @@ public class AccountServiceImpl implements AccountService {
         }
         BigDecimal amount = Money.of(c.amount());
 
+        // 0) Scam Shield: lock the sender's CUSTOMER row first, so a "Yes" answer and a
+        //    transfer from any account of the same customer run one after the other
+        //    (lock order everywhere: customer, accounts, check). Also a locking read,
+        //    so the read snapshot is still taken after the locks.
+        if (scamShield != null && (scamShield.enabled() || (trustCircle != null && trustCircle.enabled()))) {
+            scamShield.lockCustomer(c.customerId());
+        } else if (trustCircle != null && trustCircle.enabled()) {
+            trustCircle.lockCustomerInTransaction(c.customerId());
+        }
+
         // 1) Lock both accounts in ID order (prevents deadlocks).
         Long firstId = Math.min(c.senderAccountId(), c.recipientAccountId());
         Long secondId = Math.max(c.senderAccountId(), c.recipientAccountId());
@@ -694,6 +704,15 @@ public class AccountServiceImpl implements AccountService {
                             + ". Please contact the Helpdesk to restore them.");
         }
 
+        // 4b) Emergency Security Mode: all transfers paused.
+        com.epdcl.webdisplay.service.security.incident.EmergencyModeService.State emergencyState =
+                emergency == null ? com.epdcl.webdisplay.service.security.incident.EmergencyModeService.State.NORMAL
+                        : emergency.get();
+        if (emergencyState.pauseAllTransfers()) {
+            throw new TransferException(HttpStatus.SERVICE_UNAVAILABLE, "TRANSFERS_PAUSED",
+                    "Transfers are temporarily paused for security reasons. Your money is safe; please try again later.");
+        }
+
         // 5) Limits set by the admin.
         SecuritySettingsService.Settings limits = securitySettings.get();
         if (amount.compareTo(limits.perTransferLimit()) > 0) {
@@ -718,7 +737,68 @@ public class AccountServiceImpl implements AccountService {
         boolean newRecipient = !bankTransactionRepository
                 .existsByFromAccountIdAndToAccountIdAndTransactionTypeAndStatus(
                         sender.getId(), recipient.getId(), "TRANSFER", "SUCCESS");
-        List<String> otpReasons = TransferRules.otpReasons(newRecipient, amount, limits.otpThreshold());
+        if (newRecipient && emergencyState.pauseNewRecipients()) {
+            throw new TransferException(HttpStatus.SERVICE_UNAVAILABLE, "NEW_RECIPIENTS_PAUSED",
+                    "Transfers to new recipients are temporarily paused for security reasons. "
+                            + "Transfers to people you have paid before still work.");
+        }
+
+        // 6a) Scam Shield. Runs BEFORE the one-time code, so no code is sent while
+        //     a scammer may be on the line. The accounts are already locked, so a
+        //     "Yes" answered a moment ago is always seen here.
+        boolean recentChange = c.userId() != null && auditLogRepository
+                .existsByUserIdAndActionInAndCreatedAtAfter(c.userId(), SECURITY_CHANGE_ACTIONS, now.minusHours(24));
+        boolean scamCheckPassed = false;
+        if (scamShield != null && scamShield.enabled()) {
+            scamShield.enforceCoolingOff(c.customerId(), newRecipient, recipient.getAccountNumber());
+            List<String> scamReasons = TransferRules.scamCheckReasons(newRecipient, amount,
+                    Money.of(sender.getBalance()), recentChange, limits.otpThreshold(), limits.reviewThreshold());
+            if (!scamReasons.isEmpty()) {
+                // Used up here; if anything below fails (or a code is still needed),
+                // the transaction rolls back and the check stays valid.
+                if (!scamShield.consumePassed(c.userId(), c.scamCheckId(),
+                        TransferOtpService.binding(sender.getId(), recipient.getAccountNumber(), amount))) {
+                    throw new com.epdcl.webdisplay.service.security.scam.ScamCheckRequiredException(
+                            scamReasons, sender.getId(), recipient.getAccountNumber(), amount);
+                }
+                scamCheckPassed = true;
+            }
+        }
+
+        // 6b) TrustCircle (prototype inspired by RBI's proposed Trusted Person
+        //     Mechanism): a transfer ABOVE the customer's threshold needs the
+        //     trusted person's approval. After the Scam Shield questions, before
+        //     the one-time code. The customer row is locked (step 0), so this reads
+        //     the latest relationship state.
+        if (trustCircle != null && trustCircle.enabled()) {
+            com.epdcl.webdisplay.service.security.trust.TrustCircleService.Guard guard =
+                    trustCircle.guard(c.customerId());
+            if (guard.blocks()
+                    && com.epdcl.webdisplay.service.security.trust.TrustCircleRules.needsApproval(amount, guard.threshold())) {
+                throw new TransferException(HttpStatus.LOCKED, "TRUSTED_PERSON_UNAVAILABLE",
+                        guard.trustedName() + " stepped down as your trusted person, so payments above Rs "
+                                + guard.threshold().toPlainString() + " are paused. Choose a new trusted person, "
+                                + "or remove TrustCircle (takes 24 hours), in the Security tab.");
+            }
+            if (guard.protects()
+                    && com.epdcl.webdisplay.service.security.trust.TrustCircleRules.needsApproval(amount, guard.threshold())) {
+                String binding = com.epdcl.webdisplay.service.security.trust.TrustCircleRules.binding(
+                        sender.getId(), recipient.getId(), amount, c.idempotencyKey());
+                // Used up here; if anything below fails (or a code is still needed),
+                // the transaction rolls back and the approval stays usable.
+                if (!trustCircle.consume(c.userId(), c.trustedApprovalId(), guard.relationshipId(), binding)) {
+                    throw new com.epdcl.webdisplay.service.security.trust.TrustedApprovalRequiredException(
+                            guard.relationshipId(), sender.getId(), recipient.getId(), recipient.getAccountNumber(),
+                            recipient.getAccountHolderName(), amount, c.idempotencyKey(), guard.threshold());
+                }
+            }
+        }
+
+        List<String> otpReasons = new java.util.ArrayList<>(
+                TransferRules.otpReasons(newRecipient, amount, limits.otpThreshold()));
+        if (emergencyState.otpAllTransfers() && otpReasons.isEmpty()) {
+            otpReasons.add("Extra security is on: every transfer needs a one-time code for now.");
+        }
         boolean otpVerified = false;
         if (!otpReasons.isEmpty()) {
             if (c.otpChallengeId() == null || c.otpChallengeId().isBlank()) {
@@ -750,8 +830,6 @@ public class AccountServiceImpl implements AccountService {
         // 8) Risk review (the transfer is done; staff look at flagged ones afterwards).
         long ageDays = sender.getCreatedAt() == null ? 365
                 : Math.max(0, ChronoUnit.DAYS.between(sender.getCreatedAt(), now));
-        boolean recentChange = c.userId() != null && auditLogRepository
-                .existsByUserIdAndActionInAndCreatedAtAfter(c.userId(), SECURITY_CHANGE_ACTIONS, now.minusHours(24));
         TransferRules.Assessment risk = TransferRules.assess(new TransferRules.Signals(
                 amount, balanceBefore, newRecipient, earlierRecent, ageDays, recentChange,
                 limits.otpThreshold(), limits.reviewThreshold()));
@@ -768,6 +846,9 @@ public class AccountServiceImpl implements AccountService {
             review.setAmount(amount);
             review.setRiskScore(risk.score());
             String reasons = risk.reasonsText();
+            if (scamCheckPassed) {
+                reasons = "SCAM_CHECK (+0): Customer answered No to all scam safety questions. | " + reasons;
+            }
             review.setReasons(reasons.length() > 1000 ? reasons.substring(0, 997) + "..." : reasons);
             review.setOtpVerified(otpVerified);
             transferReviewRepository.save(review);
@@ -811,5 +892,29 @@ public class AccountServiceImpl implements AccountService {
         }
 
         return account.getAccountHolderName();
+    }
+
+    // Incident response (optional so existing constructors and tests stay the same).
+    private com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEmergencyMode(com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency) {
+        this.emergency = emergency;
+    }
+
+    // TrustCircle (optional so existing constructors and tests stay the same).
+    private com.epdcl.webdisplay.service.security.trust.TrustCircleService trustCircle;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTrustCircle(com.epdcl.webdisplay.service.security.trust.TrustCircleService trustCircle) {
+        this.trustCircle = trustCircle;
+    }
+
+    // Scam Shield (optional so existing constructors and tests stay the same).
+    private com.epdcl.webdisplay.service.security.scam.ScamShieldService scamShield;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setScamShield(com.epdcl.webdisplay.service.security.scam.ScamShieldService scamShield) {
+        this.scamShield = scamShield;
     }
 }

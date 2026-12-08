@@ -394,6 +394,9 @@
     </div>
 
    <!-- PROFILE -->
+   <!-- TRUSTCIRCLE: request banner for trusted persons (visible on every tab) -->
+   <div id="trustRequestBanner" class="wd-tc-banner" role="alert" hidden></div>
+
    <div class="section">
        <h2>My Profile</h2>
 
@@ -551,6 +554,29 @@
         </button>
 
         <!-- One-time code step (shown only when the server asks for it) -->
+        <!-- Scam Shield: safety questions before a risky payment (filled by wd-security.js) -->
+        <div id="scamCheckBox" class="wd-scam-box" hidden>
+            <h3>Quick safety check before this payment</h3>
+            <ul id="scamCheckReasons"></ul>
+            <p id="scamCheckWarning" class="wd-scam-warning"></p>
+            <div id="scamCheckQuestions"></div>
+            <div class="wd-otp-row">
+                <button type="button" id="scamCheckSubmit">Continue</button>
+                <button type="button" id="scamCheckCancel" class="wd-secondary">Cancel payment</button>
+            </div>
+            <p id="scamCheckMessage" class="wd-msg"></p>
+        </div>
+        <div id="scamStopBox" class="wd-scam-stop" role="alert" hidden></div>
+
+        <!-- TrustCircle: waiting for the trusted person's approval (filled by wd-security.js) -->
+        <div id="trustWaitBox" class="wd-trust-wait" role="status" hidden>
+            <h3>Waiting for your trusted person</h3>
+            <p id="trustWaitText"></p>
+            <p class="wd-small">The money stays in your account until they approve. If they decline, or don't answer
+                within an hour of seeing the request, nothing is sent.</p>
+            <button type="button" id="trustWaitCancel" class="wd-secondary">Cancel payment</button>
+        </div>
+
         <div id="transferOtpBox" class="wd-otp-box" hidden>
             <h3>Confirm with a one-time code</h3>
             <ul id="transferOtpReasons"></ul>
@@ -772,6 +798,17 @@
             <button type="button" id="notMeButton" class="wd-danger">This wasn't me</button>
             <p id="notMeMessage" class="wd-msg" role="status"></p>
         </div>
+    </div>
+
+    <!-- TRUSTCIRCLE -->
+    <div class="section" id="trustCircleSection">
+        <h2>TrustCircle</h2>
+        <p class="wd-hint">Choose someone you trust to approve your large payments. If a scammer pressures you into a big
+            transfer, it waits for their approval, and nothing is sent if they decline. They never see your balance.
+            (A prototype inspired by RBI's proposed Trusted Person Mechanism, for WebDisplay account-to-account
+            transfers; requests appear in the app.)</p>
+        <p id="trustCircleMessage" class="wd-msg" role="status"></p>
+        <div id="trustCircleBody" class="empty">Loading TrustCircle...</div>
     </div>
 
 </div>
@@ -1802,6 +1839,12 @@
         if (outcome === "otp") {
             message.className = "message";
             message.textContent = "Almost done: enter the one-time code below.";
+        } else if (outcome === "trust") {
+            message.className = "message";
+            message.textContent = "Waiting for your trusted person's approval (see below).";
+        } else if (outcome === "scam") {
+            message.className = "message";
+            message.textContent = "Please answer the safety questions below before this payment.";
         }
     }
 

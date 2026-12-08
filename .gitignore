@@ -58,3 +58,6 @@ elk/data/
 elk/docker-compose.local.yml
 elk/logstash.local.conf
 
+
+# Backup credentials (copy ops/backup.env.example to ops/backup.env)
+ops/backup.env

@@ -113,10 +113,11 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
         String sessionRole = (String) session.getAttribute("role");
 
-        // CHECK WHETHER USER EXISTS AND ROLE IS UNCHANGED
+        // CHECK WHETHER USER EXISTS, ROLE IS UNCHANGED AND NO ADMIN BLOCK IS IN FORCE
         if (currentUser == null
                 || currentUser.getRole() == null
-                || !currentUser.getRole().name().equals(sessionRole)) {
+                || !currentUser.getRole().name().equals(sessionRole)
+                || currentUser.isBlockedAt(java.time.LocalDateTime.now())) {
 
             session.invalidate();
             rejectUnauthenticated(request, response, null);

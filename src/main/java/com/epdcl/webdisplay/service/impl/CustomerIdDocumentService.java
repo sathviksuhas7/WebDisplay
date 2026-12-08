@@ -113,7 +113,8 @@ public class CustomerIdDocumentService {
         Path destination = secureDocumentStorage.save(
                 uploadDirectory,
                 storedName,
-                validated.bytes()
+                validated.bytes(),
+                customer.getCustomerId()
         );
 
         secureDocumentStorage.deleteOnRollback(destination);
@@ -189,7 +190,8 @@ public class CustomerIdDocumentService {
         Path destination = secureDocumentStorage.save(
                 uploadDirectory,
                 storedName,
-                validated.bytes()
+                validated.bytes(),
+                document.getCustomer().getCustomerId()
         );
 
         secureDocumentStorage.deleteOnRollback(destination);
@@ -228,7 +230,13 @@ public class CustomerIdDocumentService {
             throw new RuntimeException("Document file not found");
         }
 
-        return new FileSystemResource(path);
+        try {
+            return new com.epdcl.webdisplay.service.security.upload.DecryptedDocument(
+                    secureDocumentStorage.read(path, document.getCustomer().getCustomerId()),
+                    path.getFileName().toString());
+        } catch (java.io.IOException ex) {
+            throw new RuntimeException("Document file could not be read: " + ex.getMessage(), ex);
+        }
     }
     @Audited(
             action = "BANK_MANAGER_DOCUMENT_APPROVED",

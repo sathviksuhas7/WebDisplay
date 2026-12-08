@@ -36,5 +36,12 @@ public final class RateLimitFilterAccess {
         public List<ClientRateLimiter.Rule> rules() {
             return filter.rules();
         }
+
+        /** Incident response: counter + Emergency Mode. */
+        public Handle withIncidentResponse(com.epdcl.webdisplay.service.security.incident.SecurityEventCounter counter,
+                                           com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency) {
+            filter.setIncidentResponse(counter, emergency);
+            return this;
+        }
     }
 }

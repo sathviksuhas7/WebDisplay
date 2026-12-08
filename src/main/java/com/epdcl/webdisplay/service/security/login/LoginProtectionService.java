@@ -60,12 +60,29 @@ public class LoginProtectionService {
         }
     }
 
+    // Incident response (optional so existing constructors and tests stay the same).
+    private com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEmergencyMode(com.epdcl.webdisplay.service.security.incident.EmergencyModeService emergency) {
+        this.emergency = emergency;
+    }
+
     private LoginLockoutPolicy policy() {
         SecuritySettingsService.Settings s = settings.get();
+        int maxAttempts = s.loginMaxAttempts();
+        int lockMinutes = s.loginLockMinutes();
+        // Emergency Mode "Strict sign-in": at most 3 wrong passwords, first lock at least 15 minutes.
+        if (emergency != null && emergency.get().strictLogin()) {
+            maxAttempts = Math.min(maxAttempts,
+                    com.epdcl.webdisplay.service.security.incident.EmergencyModeService.STRICT_MAX_ATTEMPTS);
+            lockMinutes = Math.max(lockMinutes,
+                    com.epdcl.webdisplay.service.security.incident.EmergencyModeService.STRICT_LOCK_MINUTES);
+        }
         return new LoginLockoutPolicy(
-                s.loginMaxAttempts(),
+                maxAttempts,
                 Duration.ofMinutes(15),
-                Duration.ofMinutes(s.loginLockMinutes()),
+                Duration.ofMinutes(lockMinutes),
                 Duration.ofHours(24));
     }
 

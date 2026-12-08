@@ -135,7 +135,20 @@ public class LoginController {
             return "redirect:/login?locked=true";
         }
 
-        User user = userService.authenticateUser(username, password);
+        // An account blocked by an admin during an incident is refused before the
+        // password is checked, so guesses can never succeed. Outwardly it looks
+        // exactly like a wrong password (same message, same attempt counting), so
+        // the response never reveals that the username exists or is blocked; the
+        // real reason is recorded in the audit history.
+        User adminBlocked = safeBlockedAccount(username);
+        User user;
+        if (adminBlocked != null) {
+            auditService.recordLoginEvent(null, username, "LOGIN_BLOCKED_BY_ADMIN",
+                    "Sign-in refused: account '" + abbreviate(username) + "' is blocked by an admin.", request);
+            user = null;
+        } else {
+            user = userService.authenticateUser(username, password);
+        }
 
         if (user != null) {
             safeRecordSuccess(username);
@@ -157,7 +170,9 @@ public class LoginController {
             return redirectFor(user);
         }
 
-        auditService.recordFailedLogin(username, request);
+        if (adminBlocked == null) {
+            auditService.recordFailedLogin(username, request);
+        }
         LoginProtectionService.Status after = safeRecordFailure(username, request);
         // Post/Redirect/Get prevents browser Back from replaying old failed-login
         // POST pages. Keep the username, but never retain the password.
@@ -174,6 +189,24 @@ public class LoginController {
         session.setAttribute("loginError", message);
         session.setAttribute("loginUsername", username);
         return after.locked() ? "redirect:/login?locked=true" : "redirect:/login?failed=true";
+    }
+
+    // Incident response (optional so existing constructors and tests stay the same).
+    private com.epdcl.webdisplay.service.security.incident.AccessControlService accessControl;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAccessControl(com.epdcl.webdisplay.service.security.incident.AccessControlService accessControl) {
+        this.accessControl = accessControl;
+    }
+
+    private User safeBlockedAccount(String username) {
+        if (accessControl == null) return null;
+        try {
+            return accessControl.blockedAccount(username);
+        } catch (RuntimeException ex) {
+            log.error("Admin block check failed: {}", ex.toString());
+            return null;
+        }
     }
 
     // The lockout must never make sign-in itself unavailable: if its table has a

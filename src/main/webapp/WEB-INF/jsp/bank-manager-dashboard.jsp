@@ -248,6 +248,22 @@
 
     </div>
 
+    <!-- SCAM SHIELD ALERTS -->
+    <div class="section" id="scamAlertsSection">
+        <h2>Scam Shield Alerts</h2>
+        <p class="muted">Customers who answered Yes to a scam safety question before a payment (someone on a call
+            guiding them, someone posing as police / CBI / RBI / a bank, or promised returns). The payment was stopped
+            and no money moved; payments to new recipients are paused for a short cooling-off. Call the customer.
+            Lift the restriction once they are safe, or freeze the sender's outgoing transfers.</p>
+        <div class="wd-inline-form">
+            <button type="button" id="scamShowOpen">Waiting for a call</button>
+            <button type="button" id="scamShowClosed" class="wd-secondary">Recently closed</button>
+            <span id="scamOpenCount" class="wd-small"></span>
+        </div>
+        <p id="scamMessage" class="wd-msg" role="status"></p>
+        <div id="scamAlertsList"><p class="empty">Loading...</p></div>
+    </div>
+
     <!-- TRANSFER RISK REVIEW -->
     <div class="section" id="riskReviewSection">
         <h2>Transfer Risk Review</h2>

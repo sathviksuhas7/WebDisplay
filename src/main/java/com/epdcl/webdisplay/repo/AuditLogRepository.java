@@ -52,4 +52,7 @@ public interface AuditLogRepository
     /** Recent events of some kinds, newest first (e.g. refused transfers for the risk review). */
     List<AuditLog> findTop100ByActionInAndCreatedAtAfterOrderByCreatedAtDesc(
             Collection<String> actions, LocalDateTime after);
+
+    /** Alert monitor: how many events of these kinds happened since a time. */
+    long countByActionInAndCreatedAtAfter(Collection<String> actions, LocalDateTime after);
 }

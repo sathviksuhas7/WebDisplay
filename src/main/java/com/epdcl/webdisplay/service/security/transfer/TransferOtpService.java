@@ -69,7 +69,26 @@ public class TransferOtpService {
                             + "Please update your profile or contact the Helpdesk.");
         }
         repository.deleteUnusedForUser(userId);
+        return create(userId, bindingHash, destination, OtpPurpose.TRANSFER);
+    }
 
+    /**
+     * Issues a code for one specific purpose (binding) WITHOUT touching the user's
+     * other codes. Used for TrustCircle approvals, so approving someone else's
+     * payment never invalidates the trusted person's own transfer code.
+     */
+    @Transactional
+    public Issued issueScoped(Long userId, String bindingHash, String destination) {
+        if (destination == null || destination.isBlank()) {
+            throw new TransferException(HttpStatus.UNPROCESSABLE_ENTITY, "NO_OTP_DESTINATION",
+                    "We need a phone number on your profile to send you a one-time code. "
+                            + "Please update your profile or contact the Helpdesk.");
+        }
+        repository.deleteUnusedForUserAndBinding(userId, bindingHash);
+        return create(userId, bindingHash, destination, OtpPurpose.TRUSTED_APPROVAL);
+    }
+
+    private Issued create(Long userId, String bindingHash, String destination, OtpPurpose purpose) {
         String code = String.format("%06d", RANDOM.nextInt(1_000_000));
         TransferOtpChallenge c = new TransferOtpChallenge();
         c.setChallengeId(UUID.randomUUID().toString());
@@ -81,7 +100,7 @@ public class TransferOtpService {
         c.setExpiresAt(LocalDateTime.now().plusMinutes(EXPIRY_MINUTES));
         repository.save(c);
 
-        delivery.deliverOtp(destination.trim(), code, OtpPurpose.TRANSFER);
+        delivery.deliverOtp(destination.trim(), code, purpose);
         log.info("TRANSFER_OTP_ISSUED userId={} challenge={} sentTo={}", userId, c.getChallengeId(), c.getSentTo());
         return new Issued(c.getChallengeId(), c.getSentTo(), EXPIRY_MINUTES * 60);
     }

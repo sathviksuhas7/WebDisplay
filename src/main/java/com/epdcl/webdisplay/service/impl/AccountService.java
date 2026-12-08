@@ -40,6 +40,8 @@ public interface AccountService {
      *
      * @param idempotencyKey  optional client key; retrying with the same key never moves money twice
      * @param otpChallengeId  a one-time code challenge already verified for exactly this transfer, or null
+     * @param scamCheckId     a Scam Shield check answered "No" to all questions for exactly this transfer, or null
+     * @param trustedApprovalId a TrustCircle approval given by the trusted person for exactly this transfer, or null
      */
     record TransferCommand(
             Long senderAccountId,
@@ -49,7 +51,26 @@ public interface AccountService {
             String recipientAccountNumber,
             BigDecimal amount,
             String idempotencyKey,
-            String otpChallengeId) { }
+            String otpChallengeId,
+            String scamCheckId,
+            String trustedApprovalId) {
+
+        /** Without a Scam Shield check id (callers from before Scam Shield). */
+        public TransferCommand(Long senderAccountId, Long customerId, Long userId, Long recipientAccountId,
+                               String recipientAccountNumber, BigDecimal amount, String idempotencyKey,
+                               String otpChallengeId) {
+            this(senderAccountId, customerId, userId, recipientAccountId, recipientAccountNumber, amount,
+                    idempotencyKey, otpChallengeId, null, null);
+        }
+
+        /** Without a TrustCircle approval id (callers from before TrustCircle). */
+        public TransferCommand(Long senderAccountId, Long customerId, Long userId, Long recipientAccountId,
+                               String recipientAccountNumber, BigDecimal amount, String idempotencyKey,
+                               String otpChallengeId, String scamCheckId) {
+            this(senderAccountId, customerId, userId, recipientAccountId, recipientAccountNumber, amount,
+                    idempotencyKey, otpChallengeId, scamCheckId, null);
+        }
+    }
 
     /** Outcome of a transfer. {@code replayed} = an earlier identical request already did it. */
     record TransferResult(
