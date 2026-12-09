@@ -36,7 +36,7 @@
             }
             if (!firstCheckDone) {
                 firstCheckDone = true;
-                tabs.checkOnOpen(Number(body.timeoutSeconds));
+                tabs.checkOnOpen();
             }
         } catch (error) {
             // A temporary network failure must not log out a user. The next
@@ -49,42 +49,53 @@
     /*
      * Sign out when the site was CLOSED and opened again.
      *
-     * The tab that signs in gets a mark in sessionStorage (deleted by the browser
-     * when that tab closes). Every open tab also keeps an entry in a shared list
-     * in localStorage, refreshed every 30 s and removed when the tab closes.
+     * A page opened from OUTSIDE the site (typed address, bookmark, outside link,
+     * reopened tab) asks the other open WebDisplay tabs "is anyone here?" over a
+     * BroadcastChannel and waits 2.5 seconds:
+     *  - an open, signed-in tab answers -> it is just another tab: nobody is signed out;
+     *  - nobody answers                 -> every tab was closed: real sign-out.
+     * Refresh, Back/Forward and links inside the app never trigger the check.
      *
-     * A page that opens WITHOUT the mark looks at the shared list:
-     *  - another tab's entry is recent  -> it is just another tab; it takes the mark
-     *    and nobody is signed out (works even if that tab is frozen by the browser);
-     *  - no recent entry                -> every tab was closed: real sign-out.
-     * If anything is unclear (storage blocked, no logout form, ...) it does nothing,
-     * and the normal session timeout applies. It never signs anyone out by mistake.
+     * Works the same in every browser: it does not depend on the browser reporting
+     * a closed tab, or on what it keeps in sessionStorage (Safari keeps both stale).
+     * A tab the browser has frozen cannot answer, so opening the site from outside
+     * then signs out too: an extra sign-in, never a session left open.
+     * No BroadcastChannel (very old browsers) or no logout form: nothing happens and
+     * the normal session timeout applies.
      */
     const tabs = (function () {
-        const MARK = "webdisplay.signedInTab";
-        const LIST = "webdisplay.openTabs";
         const TRIED = "webdisplay.signOutTried";
-        // A fresh id for EVERY page load, kept only in memory. (Not in sessionStorage:
-        // "Duplicate tab" copies sessionStorage, so two tabs could share one id.)
-        const tabId = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+        const WAIT_MS = 2500;   // time for a slow-waking background tab to answer
+        const channel = ("BroadcastChannel" in window) ? new BroadcastChannel("webdisplay.tabs") : null;
 
-        function read() {
-            try { return JSON.parse(localStorage.getItem(LIST) || "{}") || {}; } catch (e) { return {}; }
+        // Left over from the previous version of this check.
+        try {
+            localStorage.removeItem("webdisplay.openTabs");
+            sessionStorage.removeItem("webdisplay.signedInTab");
+        } catch (e) { /* storage unavailable */ }
+
+        function openedFromOutside() {
+            const nav = performance.getEntriesByType ? performance.getEntriesByType("navigation")[0] : null;
+            const type = nav ? nav.type : "navigate";
+            if (type === "reload" || type === "back_forward") return false;
+            try {
+                return !document.referrer || new URL(document.referrer).origin !== window.location.origin;
+            } catch (e) {
+                return true;
+            }
         }
-        function write(list) {
-            try { localStorage.setItem(LIST, JSON.stringify(list)); } catch (e) { /* storage unavailable */ }
+
+        // A tab answers only once it is known to be legitimately open, so two tabs
+        // reopened together cannot vouch for each other.
+        let established = !openedFromOutside();
+        if (channel) {
+            channel.onmessage = function (e) {
+                if (e.data && e.data.type === "ping" && established && !redirecting) {
+                    channel.postMessage({ type: "pong", to: e.data.from });
+                }
+            };
         }
-        function touch() {
-            if (redirecting) return;
-            const list = read();
-            list[tabId] = Date.now();
-            write(list);
-        }
-        function remove() {
-            const list = read();
-            delete list[tabId];
-            write(list);
-        }
+
         function signOut() {
             const form = document.querySelector('form[action$="/logout"]');
             if (!form) return false;     // no way to sign out cleanly here: leave it to the timeout
@@ -101,41 +112,32 @@
             return true;
         }
 
-        function checkOnOpen(timeoutSeconds) {
-            let hasMark;
-            try {
-                hasMark = sessionStorage.getItem(MARK) === "1";
-            } catch (e) {
-                return; // storage blocked: do nothing
+        function checkOnOpen() {
+            if (established) {
+                try { sessionStorage.removeItem(TRIED); } catch (e) { /* ignore */ }
+                return;
             }
-
-            if (!hasMark) {
-                const windowMs = Math.max(60, timeoutSeconds > 0 ? timeoutSeconds : 7200) * 1000;
-                const now = Date.now();
-                const list = read();
-                const anotherTabOpen = Object.keys(list).some(function (id) {
-                    return id !== tabId && now - Number(list[id]) < windowMs;
-                });
-                if (!anotherTabOpen) {
-                    if (signOut()) return;
+            if (!channel) {
+                established = true;
+                return;
+            }
+            const me = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+            let answered = false;
+            const listen = function (e) {
+                if (e.data && e.data.type === "pong" && e.data.to === me) answered = true;
+            };
+            channel.addEventListener("message", listen);
+            channel.postMessage({ type: "ping", from: me });
+            window.setTimeout(function () {
+                channel.removeEventListener("message", listen);
+                if (answered) {
+                    established = true;
+                    try { sessionStorage.removeItem(TRIED); } catch (e) { /* ignore */ }
+                } else if (!signOut()) {
+                    established = true;
                 }
-                try { sessionStorage.setItem(MARK, "1"); } catch (e) { /* ignore */ }
-            }
-
-            touch();
-            window.setInterval(touch, 30000);
-            document.addEventListener("visibilitychange", function () {
-                if (document.visibilityState === "visible") touch();
-            });
-            window.addEventListener("pagehide", remove);
-            window.addEventListener("pageshow", function (e) { if (e.persisted) touch(); });
+            }, WAIT_MS);
         }
-
-        // A tab that is ALREADY signed in registers itself the moment the page loads,
-        // before any network call, so a tab opened right after it always sees it.
-        try {
-            if (sessionStorage.getItem(MARK) === "1") touch();
-        } catch (e) { /* storage unavailable */ }
 
         return { checkOnOpen: checkOnOpen };
     })();
