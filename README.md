@@ -22,16 +22,57 @@ WebDisplay lets customers manage accounts and transfers, and lets bank staff run
 | **Safe transfers** | Codes bound to one exact transfer, limits, risk-scored review, idempotency keys and optimistic locking, so a retry or double click never moves money twice. Money is `DECIMAL`, never `double`. |
 | **Secure documents** | Every upload is validated, scanned by ClamAV, sanitised, scanned again and encrypted at rest. If the scanner is unavailable, the upload is refused. |
 | **Incident response** | Alerts on attack spikes, Emergency Security Mode switches, time-limited account and IP blocks with forced sign-out, and a full audit log. |
+| **Customer assistant** | A "Need help?" chat that answers from the signed-in customer's own data (balances, transactions, tickets) and links to the right screen. It explains; it never moves money. Questions it cannot answer can go to an optional n8n AI workflow, with only masked account data sent. |
+| **Job scheduler** | Admins create background jobs (transaction summaries, customer messages, helpdesk reminders) from the dashboard. Database-backed claiming means each run happens once, even after a crash. |
+| **Encrypted backups** | `ops/backup.sh` backs up the database and customer documents with AES-256-GCM, proves every backup can be restored, and the admin dashboard warns when no recent complete backup exists. |
 
 ## Screenshots
 
 Demo data only: all customers and accounts shown are fictional.
 
-| Customer: transactions | Customer: Security Center |
+| Scam Shield stops a risky payment | Bank Manager sees the scam alert |
 | --- | --- |
-| ![Customer transactions](screenshots/1-customer-transactions.png) | ![Security Center](screenshots/2-security-center.png) |
-| **Helpdesk: tickets with SLA timers** | **Admin: transfer limits and sign-in security** |
-| ![Helpdesk tickets](screenshots/3-helpdesk-tickets.png) | ![Admin security settings](screenshots/4-admin-security.png) |
+| ![Scam Shield questions](screenshots/1-scam-shield-questions.png) | ![Scam alert for the Bank Manager](screenshots/2-scam-alert-bank-manager.png) |
+| **TrustCircle: a trusted person approves large payments** | **Customer assistant** |
+| ![TrustCircle approval](screenshots/3-trustcircle-approval.png) | ![Customer assistant](screenshots/4-customer-assistant.png) |
+| **Security Center** | **Admin incident response** |
+| ![Security Center](screenshots/5-security-center.png) | ![Incident response](screenshots/6-incident-response.png) |
+
+<details>
+<summary><b>Full feature list</b></summary>
+
+**Customers**
+- Accounts overview, balances, transaction history with filters, PDF statements for any date range
+- Transfers with recipient verification, saved beneficiaries, daily and per-transfer limits
+- One-time codes for new payees and larger amounts, bound to that exact transfer
+- Scam Shield safety questions and TrustCircle trusted-person approval
+- Profile changes (phone, e-mail, address) confirmed by one-time code; address changes approved by the bank
+- Support tickets with conversation history, and the "Need help?" assistant
+- Security Center: recent sign-ins and activity, limits used today, remembered devices, and a "This wasn't me" button that freezes transfers, forces a new password and opens an urgent ticket
+
+**Employees**
+- Create customers, open Savings or Current accounts, upload ID documents, deposits and withdrawals
+
+**Bank Manager**
+- ID document verification, address-change approval
+- Scam Shield alert queue and risk review of flagged transfers, with freeze and restore
+
+**Helpdesk**
+- Customer lookup, transaction investigation, tickets with SLA deadlines
+- Helpdesk Managers assign tickets, review agent-raised tickets and see statistics
+
+**Admin**
+- Staff management, transfer limits and sign-in security settings, locked sign-ins
+- Incident response: attack alerts, Emergency Security Mode, sign-out and time-limited account or IP blocks
+- Upload security incidents, job scheduler, audit history, backup status, themes
+
+**Platform**
+- Security headers, IP blocking, per-route rate limits, progressive login lockout, one active session per user
+- Two-step sign-in with remembered devices; idle timeout; sign-out when the site is closed and reopened
+- Uploads checked, scanned by ClamAV, sanitised and encrypted at rest; encrypted, restore-tested backups
+- Flyway migrations, OpenAPI docs, optional ELK logging and n8n AI workflow, CI on every push
+
+</details>
 
 ## Architecture
 
@@ -39,7 +80,7 @@ A layered Spring MVC application: server-rendered JSP dashboards call REST endpo
 
 ```mermaid
 flowchart LR
-    B[Browser<br/>JSP dashboards] --> F1[IpBlockFilter] --> F2[RateLimitFilter] --> F3[SessionAuthenticationFilter<br/>session · CSRF · role]
+    B[Browser<br/>JSP dashboards] --> F0[SecurityHeadersFilter] --> F1[IpBlockFilter] --> F2[RateLimitFilter] --> F3[SessionAuthenticationFilter<br/>session · CSRF · role]
     F3 --> C[Controllers]
     C --> S[Services<br/>banking · helpdesk · security]
     S --> R[JPA repositories]
@@ -56,6 +97,16 @@ flowchart LR
     A[Lock customer<br/>and accounts] --> B[Ownership<br/>checks] --> C[Duplicate<br/>check] --> D[State, emergency<br/>mode, limits]
     D --> E[Scam Shield] --> F[TrustCircle<br/>approval] --> G[One-time<br/>code] --> H((Money<br/>moves)) --> I[Risk review<br/>if flagged]
 ```
+
+## Engineering notes
+
+Some of the harder problems this project solves:
+
+- **Money moves exactly once.** Transfers lock the customer and accounts, use idempotency keys and optimistic locking, and are tested with simultaneous requests and double clicks: no duplicate transfers, no deadlocks.
+- **Security checks that cannot be skipped.** Scam Shield, TrustCircle and one-time codes run on the server in a fixed order inside the transfer transaction, so calling the API directly gets the same checks as the dashboard.
+- **Sessions that behave like a real bank.** One active session per user, idle timeout, and sign-out when the site is closed and reopened, while extra tabs stay signed in. Built so Safari, which restores tab state differently, behaves the same; tested in Chrome with Playwright.
+- **Safe uploads.** Files are checked by type and structure, scanned before and after sanitising, and encrypted at rest; attack samples in `security-tests/` check that dangerous files are refused.
+- **Tests that protect real data.** The suite refuses to run against any database whose name does not end in `_test`.
 
 ## Roles
 
