@@ -154,6 +154,17 @@ public class AuditService {
                 .equals(hash(session.getId()));
     }
 
+    /** True when this session ended because a NEWER sign-in of the same user replaced it. */
+    public boolean isReplacedByAnotherLogin(User user, HttpSession session) {
+        if (user == null || session == null) {
+            return false;
+        }
+        UserActiveSession activeSession = sessionRepository.findByUserId(user.getId()).orElse(null);
+        return activeSession != null
+                && activeSession.isActive()
+                && !activeSession.getSessionIdHash().equals(hash(session.getId()));
+    }
+
     @Transactional
     public void touchCurrentSession(
             User user,

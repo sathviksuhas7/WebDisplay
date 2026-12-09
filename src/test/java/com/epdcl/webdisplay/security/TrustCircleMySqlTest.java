@@ -79,6 +79,12 @@ class TrustCircleMySqlTest {
     @Autowired AccountRepository accounts;
     @Autowired JdbcTemplate jdbc;
 
+    /** Every test runs with the DEFAULT transfer limits, whatever an admin saved in this test database. */
+    @org.junit.jupiter.api.BeforeEach
+    void pinDefaultTransferLimits() {
+        jdbc.update("DELETE FROM app_settings WHERE setting_key LIKE 'transfer.%'");
+    }
+
     private static final AtomicLong SEQ = new AtomicLong(System.currentTimeMillis() % 1_000_000_000L + 400_000_000L);
     private static final BigDecimal LIMIT = new BigDecimal("1000.00");
 

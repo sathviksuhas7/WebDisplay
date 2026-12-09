@@ -80,7 +80,7 @@
     <h2>MyBank Login</h2>
 
     <form action="${pageContext.request.contextPath}/login"
-          method="post">
+          method="post" id="loginForm">
         <input type="hidden" name="csrfToken" value="${sessionScope.csrfToken}">
         <input type="text"
                name="username"
@@ -105,6 +105,7 @@
     <div class="message error" role="alert" ${empty error ? 'hidden' : ''}>${error}</div>
     <div class="message success" role="status" ${param.logout == null ? 'hidden' : ''}>You have been logged out successfully.</div>
     <div class="message info" role="status" ${param.expired == null || param.logout != null || not empty error ? 'hidden' : ''}>Your session has ended. Please log in again.</div>
+    <div class="message info" role="status" ${param.replaced == null || param.logout != null || not empty error ? 'hidden' : ''}>You were signed out because your account was used to sign in somewhere else. If this wasn't you, change your password after signing in.</div>
 
 </div>
 
@@ -117,6 +118,20 @@
             if (k && k.indexOf("webdisplay.tab.") === 0) sessionStorage.removeItem(k);
         }
     } catch (e) { /* storage unavailable: nothing to forget */ }
+
+    // Mark THIS browser tab as the one signing in. The mark lives only as long as
+    // the tab (sessionStorage), so session-guard.js can tell a reopened site from
+    // a tab that is still open. See session-guard.js.
+    (function () {
+        var form = document.getElementById("loginForm");
+        if (!form) return;
+        form.addEventListener("submit", function () {
+            try {
+                sessionStorage.setItem("webdisplay.signedInTab", "1");
+                sessionStorage.removeItem("webdisplay.signOutTried");
+            } catch (e) { /* storage unavailable */ }
+        });
+    })();
 
     // After a failed sign-in (username kept, error shown): clear any password the
     // browser put back and focus the password box. Nothing else on the form changes,

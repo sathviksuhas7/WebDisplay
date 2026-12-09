@@ -798,6 +798,46 @@
             <button type="button" id="notMeButton" class="wd-danger">This wasn't me</button>
             <p id="notMeMessage" class="wd-msg" role="status"></p>
         </div>
+
+        <div id="rememberedDevicesBox" style="margin-top:18px" hidden>
+            <h3>Remembered devices</h3>
+            <p id="rememberedDevicesText" class="wd-hint"></p>
+            <button type="button" id="forgetDevicesButton">Forget all remembered devices</button>
+            <p id="forgetDevicesMessage" class="wd-msg" role="status"></p>
+        </div>
+        <script>
+            (function () {
+                var base = "${pageContext.request.contextPath}/api/customer/devices";
+                var box = document.getElementById("rememberedDevicesBox");
+                var text = document.getElementById("rememberedDevicesText");
+                var btn = document.getElementById("forgetDevicesButton");
+                var msg = document.getElementById("forgetDevicesMessage");
+                function token() {
+                    var m = document.querySelector('meta[name="csrf-token"]');
+                    return m ? m.getAttribute("content") : "";
+                }
+                function show(n) {
+                    text.textContent = n === 0
+                        ? "No devices are remembered. Every sign-in asks for a one-time code."
+                        : n + (n === 1 ? " device skips" : " devices skip")
+                          + " the sign-in code. Forget them if you used a shared or lost device.";
+                    btn.hidden = n === 0;
+                }
+                fetch(base, { credentials: "same-origin", headers: { "Accept": "application/json" } })
+                    .then(function (r) { return r.ok ? r.json() : null; })
+                    .then(function (d) { if (d && d.enabled) { box.hidden = false; show(Number(d.remembered) || 0); } })
+                    .catch(function () { /* leave the box hidden */ });
+                btn.addEventListener("click", function () {
+                    btn.disabled = true;
+                    fetch(base + "/forget-all", { method: "POST", credentials: "same-origin",
+                        headers: { "Accept": "application/json", "X-CSRF-TOKEN": token() } })
+                        .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+                        .then(function () { show(0); msg.textContent = "Done. Your next sign-in on any device will ask for a code."; })
+                        .catch(function () { msg.textContent = "Could not update right now. Please try again."; })
+                        .finally(function () { btn.disabled = false; });
+                });
+            })();
+        </script>
     </div>
 
     <!-- TRUSTCIRCLE -->

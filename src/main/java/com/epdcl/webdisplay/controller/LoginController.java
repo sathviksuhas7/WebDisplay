@@ -124,6 +124,11 @@ public class LoginController {
             return "redirect:/login?csrfExpired=true";
         }
 
+        // A new sign-in attempt always discards any earlier, unfinished code step.
+        if (loginOtp != null) {
+            loginOtp.cancel(session);
+        }
+
         // A locked username is refused WITHOUT checking the password, so guesses
         // made during the lock can never succeed.
         LoginProtectionService.Status lockStatus = safeCheck(username);
@@ -153,21 +158,13 @@ public class LoginController {
         if (user != null) {
             safeRecordSuccess(username);
 
-            User previousUser = (User) session.getAttribute("loggedInUser");
-
-            if (previousUser != null) {
-                auditService.recordLogout(previousUser, session, request);
+            // Second step: a one-time code (staff always, customers on a new device).
+            // Until it is verified the session holds NO signed-in user.
+            if (loginOtp != null && loginOtp.required(user, request)) {
+                return startCodeStep(user, username, request, session);
             }
 
-            request.changeSessionId();
-
-            session.setAttribute("csrfToken", UUID.randomUUID().toString());
-            session.setAttribute("loggedInUser", user);
-            session.setAttribute("role", user.getRole().name());
-
-            auditService.registerLogin(user, session, request);
-
-            return redirectFor(user);
+            return completeLogin(user, request, session);
         }
 
         if (adminBlocked == null) {
@@ -189,6 +186,189 @@ public class LoginController {
         session.setAttribute("loginError", message);
         session.setAttribute("loginUsername", username);
         return after.locked() ? "redirect:/login?locked=true" : "redirect:/login?failed=true";
+    }
+
+    /** The existing sign-in, unchanged: called after the password (and, when needed, the code). */
+    private String completeLogin(User user, HttpServletRequest request, HttpSession session) {
+        if (loginOtp != null) {
+            loginOtp.cancel(session); // never leave a code step behind a completed sign-in
+        }
+        User previousUser = (User) session.getAttribute("loggedInUser");
+
+        if (previousUser != null) {
+            auditService.recordLogout(previousUser, session, request);
+        }
+
+        request.changeSessionId();
+
+        session.setAttribute("csrfToken", UUID.randomUUID().toString());
+        session.setAttribute("loggedInUser", user);
+        session.setAttribute("role", user.getRole().name());
+
+        auditService.registerLogin(user, session, request);
+
+        return redirectFor(user);
+    }
+
+    // ------------------------------------------------------------------ sign-in code step
+
+    // Optional so existing constructors and tests stay the same (no code step without it).
+    private com.epdcl.webdisplay.service.security.login.LoginOtpService loginOtp;
+    private com.epdcl.webdisplay.repo.UserRepository userRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLoginOtp(com.epdcl.webdisplay.service.security.login.LoginOtpService loginOtp,
+                     com.epdcl.webdisplay.repo.UserRepository userRepository) {
+        this.loginOtp = loginOtp;
+        this.userRepository = userRepository;
+    }
+
+    private String startCodeStep(User user, String typedUsername, HttpServletRequest request, HttpSession session) {
+        // Starting a new sign-in in this browser ends any earlier one first.
+        User previousUser = (User) session.getAttribute("loggedInUser");
+        if (previousUser != null) {
+            auditService.recordLogout(previousUser, session, request);
+            session.removeAttribute("loggedInUser");
+            session.removeAttribute("role");
+        }
+        request.changeSessionId();
+        session.setAttribute("csrfToken", UUID.randomUUID().toString());
+
+        com.epdcl.webdisplay.service.security.login.LoginOtpService.Pending started;
+        try {
+            started = loginOtp.start(user, session);
+        } catch (com.epdcl.webdisplay.service.security.login.LoginOtpService.TooManyCodes ex) {
+            auditService.recordLoginEvent(user, typedUsername, "LOGIN_OTP_LIMITED",
+                    "Sign-in code not sent: too many codes requested in the last minute.", request);
+            session.setAttribute("loginError",
+                    "Too many sign-in codes were requested. Please wait a minute and try again.");
+            session.setAttribute("loginUsername", typedUsername);
+            return "redirect:/login?failed=true";
+        }
+        if (started == null) {
+            auditService.recordLoginEvent(user, typedUsername, "LOGIN_OTP_NO_DESTINATION",
+                    "Sign-in stopped: no mobile number or e-mail on file to send the sign-in code to.", request);
+            session.setAttribute("loginError",
+                    "We need a mobile number or e-mail address on your profile to send your sign-in code. "
+                            + "Please contact the bank.");
+            session.setAttribute("loginUsername", typedUsername);
+            return "redirect:/login?failed=true";
+        }
+        auditService.recordLoginEvent(user, typedUsername, "LOGIN_OTP_SENT",
+                "Password correct; sign-in code sent.", request);
+        return "redirect:/login/verify";
+    }
+
+    @GetMapping("/login/verify")
+    public String showCodePage(HttpSession session, HttpServletResponse response, Model model) {
+        noStore(response);
+        var pending = loginOtp == null ? null : loginOtp.pending(session);
+        if (pending == null) {
+            session.setAttribute("loginError", "Your sign-in step has expired. Please sign in again.");
+            return "redirect:/login?failed=true";
+        }
+        moveFlash(session, model, "otpError");
+        moveFlash(session, model, "otpInfo");
+        model.addAttribute("sentTo", pending.sentTo());
+        model.addAttribute("isCustomer", pending.isCustomer());
+        model.addAttribute("attemptsLeft", pending.attemptsLeft());
+        model.addAttribute("resendIn", loginOtp.secondsUntilResend(pending));
+        return "login-otp";
+    }
+
+    @PostMapping("/login/verify")
+    public String verifyCode(
+            @RequestParam(required = false) String code,
+            @RequestParam String csrfToken,
+            @RequestParam(required = false) String rememberDevice,
+            HttpServletRequest request,
+            HttpSession session,
+            HttpServletResponse response) {
+        noStore(response);
+        var pending = loginOtp == null ? null : loginOtp.pending(session);
+        if (pending == null) {
+            session.setAttribute("loginError", "Your sign-in step has expired. Please sign in again.");
+            return "redirect:/login?failed=true";
+        }
+        if (!csrfToken.equals(session.getAttribute("csrfToken"))) {
+            session.setAttribute("otpError", "This page has expired. Please enter the code again.");
+            return "redirect:/login/verify";
+        }
+        User user = userRepository.findById(pending.userId()).orElse(null);
+        if (user == null || safeBlockedAccount(pending.username()) != null) {
+            loginOtp.cancel(session);
+            session.setAttribute("loginError", "Invalid username or password.");
+            return "redirect:/login?failed=true";
+        }
+
+        var result = loginOtp.verify(session, code);
+        switch (result) {
+            case OK -> {
+                auditService.recordLoginEvent(user, pending.username(), "LOGIN_OTP_VERIFIED",
+                        "Sign-in code verified.", request);
+                if (pending.isCustomer() && rememberDevice != null) {
+                    loginOtp.rememberDevice(user, request, response);
+                }
+                return completeLogin(user, request, session);
+            }
+            case WRONG -> {
+                auditService.recordLoginEvent(user, pending.username(), "LOGIN_OTP_WRONG",
+                        "Incorrect sign-in code entered.", request);
+                int left = pending.attemptsLeft();
+                session.setAttribute("otpError", "Incorrect code. " + left + (left == 1 ? " attempt" : " attempts") + " left.");
+                return "redirect:/login/verify";
+            }
+            case EXPIRED -> {
+                session.setAttribute("otpError", "This code has expired. Please tap \"Send a new code\".");
+                return "redirect:/login/verify";
+            }
+            case TOO_MANY_ATTEMPTS -> {
+                auditService.recordLoginEvent(user, pending.username(), "LOGIN_OTP_FAILED",
+                        "Too many incorrect sign-in codes; sign-in cancelled.", request);
+                safeRecordFailure(pending.username(), request);
+                session.setAttribute("loginError", "Too many incorrect codes. Please sign in again.");
+                session.setAttribute("loginUsername", pending.username());
+                return "redirect:/login?failed=true";
+            }
+            default -> {
+                session.setAttribute("loginError", "Your sign-in step has expired. Please sign in again.");
+                return "redirect:/login?failed=true";
+            }
+        }
+    }
+
+    @PostMapping("/login/verify/resend")
+    public String resendCode(@RequestParam String csrfToken, HttpSession session, HttpServletResponse response) {
+        noStore(response);
+        var pending = loginOtp == null ? null : loginOtp.pending(session);
+        if (pending == null) {
+            session.setAttribute("loginError", "Your sign-in step has expired. Please sign in again.");
+            return "redirect:/login?failed=true";
+        }
+        if (!csrfToken.equals(session.getAttribute("csrfToken"))) {
+            session.setAttribute("otpError", "This page has expired. Please try again.");
+            return "redirect:/login/verify";
+        }
+        User user = userRepository.findById(pending.userId()).orElse(null);
+        switch (loginOtp.resend(session, user)) {
+            case SENT -> session.setAttribute("otpInfo", "A new code has been sent to " + pending.sentTo() + ".");
+            case TOO_SOON -> session.setAttribute("otpError", "Please wait a minute before asking for a new code.");
+            case LIMIT_REACHED -> session.setAttribute("otpError",
+                    "You have asked for too many codes. Please sign in again.");
+            default -> {
+                session.setAttribute("loginError", "Your sign-in step has expired. Please sign in again.");
+                return "redirect:/login?failed=true";
+            }
+        }
+        return "redirect:/login/verify";
+    }
+
+    private static void moveFlash(HttpSession session, Model model, String key) {
+        Object v = session.getAttribute(key);
+        if (v != null) {
+            model.addAttribute(key, v);
+            session.removeAttribute(key);
+        }
     }
 
     // Incident response (optional so existing constructors and tests stay the same).

@@ -40,6 +40,7 @@ public class SessionController {
         auditService.touchCurrentSession(user, session);
 
         return ResponseEntity.ok(
-                Map.of("message", "SESSION_ACTIVE"));
+                Map.of("message", "SESSION_ACTIVE",
+                        "timeoutSeconds", String.valueOf(session.getMaxInactiveInterval())));
     }
 }

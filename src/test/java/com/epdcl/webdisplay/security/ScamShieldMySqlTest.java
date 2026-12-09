@@ -91,6 +91,12 @@ class ScamShieldMySqlTest {
     @Autowired EmergencyModeService emergency;
     @Autowired com.epdcl.webdisplay.service.security.scam.ScamShieldService scamShield;
     @Autowired JdbcTemplate jdbc;
+
+    /** Every test runs with the DEFAULT transfer limits, whatever an admin saved in this test database. */
+    @org.junit.jupiter.api.BeforeEach
+    void pinDefaultTransferLimits() {
+        jdbc.update("DELETE FROM app_settings WHERE setting_key LIKE 'transfer.%'");
+    }
     @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
 
     private static final AtomicLong SEQ = new AtomicLong(System.currentTimeMillis() % 1_000_000_000L);

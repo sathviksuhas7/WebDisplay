@@ -138,8 +138,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** Which kind of request this is ("login", "api", ...), or null for none (static files, pages). */
     static String ruleName(String method, String path) {
         boolean post = "POST".equalsIgnoreCase(method);
-        if (post && (path.equals("/login") || path.equals("/change-password"))) {
+        if (post && (path.equals("/login") || path.equals("/change-password") || path.equals("/login/verify"))) {
             return LOGIN.name();
+        }
+        if (post && path.equals("/login/verify/resend")) {
+            return OTP_SEND.name();
         }
         if (!path.startsWith("/api/")) {
             return null;

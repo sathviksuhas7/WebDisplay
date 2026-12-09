@@ -138,6 +138,18 @@ public class ChangePasswordController {
             // the counter is only a protection; never block a successful change
         }
 
+        // A new password also ends every "remembered device". Done FIRST: if it
+        // fails, the password is not changed either, so no old device stays valid.
+        if (loginOtp != null) {
+            try {
+                loginOtp.forgetAllDevices(user.getId());
+            } catch (RuntimeException ex) {
+                model.addAttribute("error",
+                        "We could not change your password right now. Please try again.");
+                return "change-password";
+            }
+        }
+
         user.setPassword(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
 
@@ -152,5 +164,12 @@ public class ChangePasswordController {
                 "Password changed successfully.");
 
         return "redirect:/customer/dashboard";
+    }
+
+    private com.epdcl.webdisplay.service.security.login.LoginOtpService loginOtp;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLoginOtp(com.epdcl.webdisplay.service.security.login.LoginOtpService loginOtp) {
+        this.loginOtp = loginOtp;
     }
 }

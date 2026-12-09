@@ -63,6 +63,10 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
                 // exact path is public: the rest of /.well-known/ stays protected.
                 || path.equals("/.well-known/appspecific/com.chrome.devtools.json")
                 || path.equals("/login")
+                // Second sign-in step (one-time code): reachable only with a pending
+                // sign-in in the session; it never grants access by itself.
+                || path.equals("/login/verify")
+                || path.equals("/login/verify/resend")
                 || path.equals("/register")
                 || path.startsWith("/css/")
                 || path.startsWith("/js/")
@@ -102,8 +106,15 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
         // REJECT SESSIONS REPLACED BY A NEWER LOGIN
         if (!auditService.isCurrentSession(sessionUser, session)) {
+            // Tell the user plainly when ANOTHER sign-in replaced this one; ordinary
+            // expiry and sign-out keep the usual message.
+            boolean replaced = auditService.isReplacedByAnotherLogin(sessionUser, session);
             session.invalidate();
-            rejectUnauthenticated(request, response, null);
+            if (replaced) {
+                rejectReplaced(request, response);
+            } else {
+                rejectUnauthenticated(request, response, null);
+            }
             return;
         }
 
@@ -428,6 +439,17 @@ public class SessionAuthenticationFilter extends OncePerRequestFilter {
 
             response.sendRedirect(
                     request.getContextPath() + "/login?expired=true");
+        }
+    }
+
+    private void rejectReplaced(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        if (request.getServletPath().startsWith("/api/")) {
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setContentType("application/json");
+            response.setCharacterEncoding("UTF-8");
+            response.getWriter().write("{\"message\":\"SESSION_REPLACED\"}");
+        } else {
+            response.sendRedirect(request.getContextPath() + "/login?replaced=true");
         }
     }
 }
