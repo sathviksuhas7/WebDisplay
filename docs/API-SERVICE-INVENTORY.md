@@ -1,51 +1,37 @@
-# WebDisplay service and API inventory
+# API and page inventory
 
-This inventory is generated from the source snapshot. Swagger/OpenAPI remains the runtime source of truth for request/response schemas and paths.
+Generated from the controllers in `src/main/java/com/epdcl/webdisplay/controller`. Every `/api/**` route needs a signed-in session with the right role; see each controller for the exact roles. Interactive docs: Swagger UI at `/swagger-ui.html` when the app runs with the `dev` profile.
 
-## Service-layer components
+29 controllers, 148 routes.
 
-| Service | Public methods detected in source |
-|---|---|
-| `ThemeService` | `getTheme`, `saveTheme` |
-| `AccountServiceImpl` | `createAccount`, `getAccountById`, `deposit`, `withdraw`, `getAllAccounts`, `getAccountsByCustomerId`, `getAccountByAccountNumber`, `deactivateAccount`, `activateAccount`, `getTransactionHistory`, `getCustomerTransactionHistory`, `updateAccount`, `getCustomerAccountStatement`, `getHelpdeskCustomerAccounts`, `getHelpdeskCustomerTransactions`, `transfer`, `verifyRecipientAccount` |
-| `BeneficiaryServiceImpl` | `getMyBeneficiaries`, `addBeneficiary`, `deleteBeneficiary` |
-| `ConsoleOtpDeliveryService` | `deliverOtp` |
-| `CustomerIdDocumentService` | `getAllApplicationsForEmployee`, `createAccountWithDocument`, `reuploadRejectedDocument`, `getPendingDocuments`, `getDocumentFile`, `approveDocument`, `rejectDocument`, `getRejectedDocumentsForEmployee`, `searchEmployeeApplications` |
-| `CustomerServiceImpl` | `createCustomer`, `getCustomerByUserId`, `searchCustomers`, `getHelpdeskCustomerById` |
-| `EmployeeServiceImpl` | `createEmployeeProfile`, `getAllEmployees`, `updateEmployee` |
-| `HelpdeskTicketConversationService` | `getConversation` |
-| `OtpService` | `sendOtp`, `verifyOtp` |
-| `ProfileOtpService` | `generateOtp`, `verifyOtp` |
-| `SupportTicketServiceImpl` | `getCustomerConversation`, `addCustomerReply`, `createTicket`, `getCustomerTickets`, `getAllTickets`, `updateTicket`, `sendCustomerUpdate`, `assignTicket`, `submitForReview`, `reviewTicket`, `getMyAssignedTickets`, `addRemark`, `getTicketRemarks`, `getTicketStatistics`, `filterTickets`, `getHelpdeskEmployees`, `endConversation` |
-| `SupportTicketSlaScheduler` | `escalateOverdueTickets` |
-| `UserServiceImpl` | `findByUsername`, `authenticateUser`, `createCustomerLogin`, `createStaffLogin`, `updateCustomerEmail` |
-| `DocumentSecurityService` | `validateAndScan`, `ValidatedDocument` |
-
-**Service components detected:** 14
-
-## REST controllers
-
-| Controller | Mapping annotations detected |
-|---|---:|
-| `AccountController` | 13 |
-| `AccountPage` | 2 |
-| `AdminController` | 3 |
-| `AuditLogController` | 1 |
-| `BeneficiaryController` | 3 |
-| `CustomerAddressChangeController` | 7 |
-| `CustomerAiAssistantController` | 1 |
-| `CustomerController` | 2 |
-| `CustomerIdDocumentController` | 9 |
-| `CustomerProfileController` | 4 |
-| `CustomerProfileVerificationController` | 4 |
-| `HelpdeskController` | 4 |
-| `HelpdeskTicketConversationController` | 1 |
-| `SessionController` | 1 |
-| `StudentController` | 1 |
-| `SupportTicketController` | 18 |
-| `ThemeController` | 2 |
-
-**REST controllers detected:** 17
-**Mapping annotations detected:** 76
-
-Counts are static source counts. Overloaded mappings, inherited interface methods, and runtime conditional registrations can affect the actual exposed endpoint list; open Swagger UI after startup for the definitive API list.
+| Controller | Routes |
+| --- | --- |
+| `AccountController` | `POST /api/accounts`<br>`GET /api/accounts/{id}`<br>`GET /api/accounts/number/{accountNumber}`<br>`PUT /api/accounts/{id}/deposit`<br>`PUT /api/accounts/{id}/withdraw`<br>`GET /api/accounts`<br>`PUT /api/accounts/{id}/deactivate`<br>`PUT /api/accounts/{id}/activate`<br>`GET /api/accounts/{id}/transactions`<br>`PUT /api/accounts/{id}/edit`<br>`GET /api/accounts/me`<br>`PUT /api/accounts/{id}/transfer`<br>`GET /api/accounts/recipient/{accountNumber}` |
+| `AdminController` | `POST /api/admin/staff`<br>`GET /api/admin/staff`<br>`PUT /api/admin/staff/{employeeId}` |
+| `AdminIncidentController` | `GET /api/admin/incident/status`<br>`GET /api/admin/incident/alerts`<br>`POST /api/admin/incident/alerts/{id}/acknowledge`<br>`POST /api/admin/incident/alerts/check-now`<br>`GET /api/admin/incident/emergency`<br>`PUT /api/admin/incident/emergency`<br>`POST /api/admin/incident/sessions/sign-out-user`<br>`POST /api/admin/incident/sessions/sign-out-everyone`<br>`GET /api/admin/incident/blocks`<br>`POST /api/admin/incident/blocks/users`<br>`POST /api/admin/incident/blocks/users/unblock`<br>`POST /api/admin/incident/blocks/ips`<br>`POST /api/admin/incident/blocks/ips/unblock` |
+| `AdminSchedulerController` | `GET /api/admin/scheduler/job-types`<br>`GET /api/admin/scheduler/jobs`<br>`POST /api/admin/scheduler/jobs`<br>`PUT /api/admin/scheduler/jobs/{id}`<br>`POST /api/admin/scheduler/jobs/{id}/pause`<br>`POST /api/admin/scheduler/jobs/{id}/resume`<br>`POST /api/admin/scheduler/jobs/{id}/run-now`<br>`DELETE /api/admin/scheduler/jobs/{id}`<br>`GET /api/admin/scheduler/runs` |
+| `AdminSecurityController` | `GET /api/admin/security/settings`<br>`PUT /api/admin/security/settings`<br>`GET /api/admin/security/locked-logins`<br>`POST /api/admin/security/locked-logins/unlock` |
+| `AdminUploadIncidentController` | `GET /api/admin/upload-incidents`<br>`GET /api/admin/upload-incidents/{reference}` |
+| `AuditLogController` | `GET /api/admin/audit-logs` |
+| `BeneficiaryController` | `GET /api/customer/beneficiaries`<br>`POST /api/customer/beneficiaries`<br>`DELETE /api/customer/beneficiaries/{id}` |
+| `ChangePasswordController` | `GET /change-password`<br>`POST /change-password` |
+| `CustomerAddressChangeController` | `POST /api/customer/profile/address/request-otp`<br>`POST /api/customer/profile/address/request`<br>`GET /api/customer/profile/address/requests`<br>`GET /api/id-documents/manager/address-change/pending`<br>`GET /api/id-documents/manager/address-change/{id}/proof`<br>`POST /api/id-documents/manager/address-change/{id}/approve`<br>`POST /api/id-documents/manager/address-change/{id}/reject` |
+| `CustomerAiAssistantController` | `GET /api/customer/assistant/welcome`<br>`POST /api/customer/assistant/chat` |
+| `CustomerController` | `POST /api/customers`<br>`GET /api/customers/search` |
+| `CustomerIdDocumentController` | `POST /api/id-documents/accounts`<br>`GET /api/id-documents/employee/applications`<br>`GET /api/id-documents/employee/rejected`<br>`POST /api/id-documents/{id}/reupload`<br>`GET /api/id-documents/manager/pending`<br>`GET /api/id-documents/manager/{id}/file`<br>`POST /api/id-documents/manager/{id}/approve`<br>`POST /api/id-documents/manager/{id}/reject`<br>`GET /api/id-documents/employee/applications/search` |
+| `CustomerProfileController` | `GET /api/customer/profile`<br>`GET /api/customer/accounts`<br>`GET /api/customer/accounts/{accountId}/transactions`<br>`GET /api/customer/accounts/{accountId}/statement`<br>`GET /api/customer/accounts/{accountId}/statement/pdf` |
+| `CustomerProfileVerificationController` | `POST /api/customer/profile/phone/request-otp`<br>`POST /api/customer/profile/phone/confirm`<br>`POST /api/customer/profile/email/request-otp`<br>`POST /api/customer/profile/email/confirm` |
+| `DashboardController` | `GET /admin/dashboard`<br>`GET /employee/dashboard`<br>`GET /bank-manager/dashboard`<br>`GET /customer/dashboard`<br>`GET /helpdesk/dashboard` |
+| `DocumentBase64TestController` | `POST /api/id-documents/test/upload-validation`<br>`POST /api/id-documents/test/base64-validation` |
+| `HelpdeskController` | `POST /api/helpdesk/customers/{customerId}/tickets`<br>`GET /api/helpdesk/customers/search`<br>`GET /api/helpdesk/customers/{customerId}`<br>`GET /api/helpdesk/customers/{customerId}/accounts`<br>`GET /api/helpdesk/customers/{customerId}/transactions` |
+| `HelpdeskTicketConversationController` | `GET /api/helpdesk/tickets/{ticketId}/conversation` |
+| `HomeController` | `GET /` |
+| `LoginController` | `GET /login`<br>`POST /login`<br>`GET /login/verify`<br>`POST /login/verify`<br>`POST /login/verify/resend`<br>`POST /logout` |
+| `RememberedDevicesController` | `GET /api/customer/devices`<br>`POST /api/customer/devices/forget-all` |
+| `RiskReviewController` | `GET /api/risk/reviews`<br>`POST /api/risk/reviews/{id}/clear`<br>`POST /api/risk/reviews/{id}/escalate`<br>`GET /api/risk/refused-attempts`<br>`GET /api/risk/frozen-accounts`<br>`POST /api/risk/frozen-accounts/unfreeze` |
+| `ScamShieldController` | `POST /api/customer/scam-check`<br>`GET /api/risk/scam-alerts`<br>`POST /api/risk/scam-alerts/{id}/clear`<br>`POST /api/risk/scam-alerts/{id}/escalate` |
+| `SecurityCenterController` | `GET /api/customer/security/overview`<br>`POST /api/customer/security/not-me` |
+| `SessionController` |  |
+| `SupportTicketController` | `POST /api/customer/tickets`<br>`GET /api/customer/tickets`<br>`GET /api/customer/tickets/{ticketId}/conversation`<br>`POST /api/customer/tickets/{ticketId}/conversation`<br>`GET /api/helpdesk/tickets`<br>`PUT /api/helpdesk/tickets/{ticketId}`<br>`PUT /api/helpdesk/tickets/{ticketId}/assign/{employeeId}`<br>`PUT /api/helpdesk/tickets/{ticketId}/customer-update`<br>`PUT /api/helpdesk/tickets/{ticketId}/submit-review`<br>`PUT /api/helpdesk/tickets/{ticketId}/review`<br>`GET /api/helpdesk/my-tickets`<br>`POST /api/helpdesk/tickets/{ticketId}/remarks`<br>`GET /api/helpdesk/tickets/{ticketId}/remarks`<br>`GET /api/helpdesk/tickets/statistics`<br>`GET /api/helpdesk/tickets/filter`<br>`GET /api/helpdesk/employees`<br>`GET /api/helpdesk/me`<br>`PUT /api/helpdesk/tickets/{ticketId}/conversation/end` |
+| `ThemeController` | `GET /api/theme`<br>`POST /api/admin/theme` |
+| `TrustCircleController` | `GET /api/customer/trust-circle`<br>`POST /api/customer/trust-circle/invite`<br>`POST /api/customer/trust-circle/invite/cancel`<br>`POST /api/customer/trust-circle/threshold`<br>`POST /api/customer/trust-circle/remove`<br>`POST /api/customer/trust-circle/pending-change/cancel`<br>`POST /api/customer/trust-circle/relationships/{id}/accept`<br>`POST /api/customer/trust-circle/relationships/{id}/decline`<br>`POST /api/customer/trust-circle/relationships/{id}/step-down`<br>`GET /api/customer/trust-circle/requests`<br>`POST /api/customer/trust-circle/requests/{id}/send-code`<br>`POST /api/customer/trust-circle/requests/{id}/approve`<br>`POST /api/customer/trust-circle/requests/{id}/reject`<br>`GET /api/customer/trust-circle/approvals/{id}`<br>`POST /api/customer/trust-circle/approvals/{id}/cancel` |

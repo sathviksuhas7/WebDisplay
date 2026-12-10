@@ -60,7 +60,7 @@ class ProfileOtpCooldownAndDigitsTest {
             public String encode(CharSequence raw) { issuedCodes.add(raw.toString()); return "h:" + raw; }
             public boolean matches(CharSequence raw, String encoded) { return encoded.equals("h:" + raw); }
         };
-        service = new ProfileOtpService(Fakes.repository(ProfileOtpChallengeRepository.class, table), encoder, false, clock);
+        service = new ProfileOtpService(Fakes.repository(ProfileOtpChallengeRepository.class, table), encoder, (d, o, pu) -> { }, clock);
     }
 
     // ---------- 3: resend wait ----------
@@ -139,7 +139,7 @@ class ProfileOtpCooldownAndDigitsTest {
                     new PasswordEncoder() {
                         public String encode(CharSequence r) { return "h:" + r; }
                         public boolean matches(CharSequence r, String e) { return e.equals("h:" + r); }
-                    }, false, c);
+                    }, (d, o, pu) -> { }, c);
             s.generateOtp(1L, "PHONE_NEW", "SMS", "9876543210");
             c.advance(Duration.ofSeconds(30));
             assertEquals(30, assertThrows(OtpCooldownException.class,

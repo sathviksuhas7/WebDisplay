@@ -9,7 +9,6 @@ import com.epdcl.webdisplay.repo.ProfileOtpChallengeRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,7 +34,8 @@ public class ProfileOtpService {
 
     private final ProfileOtpChallengeRepository repository;
     private final PasswordEncoder passwordEncoder;
-    private final boolean logOtp;
+    /** Sends the code: the console in development, an SMS/e-mail provider in production. */
+    private final OtpDeliveryService delivery;
 
     /**
      * Every time used by this service (expiry, resend wait, created/verified
@@ -49,21 +49,26 @@ public class ProfileOtpService {
     public ProfileOtpService(
             ProfileOtpChallengeRepository repository,
             PasswordEncoder passwordEncoder,
-            @Value("${app.profile-otp.log-code:false}") boolean logOtp) {
-        this(repository, passwordEncoder, logOtp, Clock.systemDefaultZone());
+            OtpDeliveryService delivery) {
+        this(repository, passwordEncoder, delivery, Clock.systemDefaultZone());
     }
 
     /** For tests: a fixed or moving clock. */
     public ProfileOtpService(
             ProfileOtpChallengeRepository repository,
             PasswordEncoder passwordEncoder,
-            boolean logOtp,
+            OtpDeliveryService delivery,
             Clock clock) {
 
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
-        this.logOtp = logOtp;
+        this.delivery = delivery;
         this.clock = clock;
+    }
+
+    /** Maps this service's purpose names to the delivery purposes. */
+    private static OtpPurpose deliveryPurpose(String purpose) {
+        return "EMAIL_PHONE".equals(purpose) ? OtpPurpose.PHONE_FOR_EMAIL : OtpPurpose.valueOf(purpose);
     }
 
     private LocalDateTime now() {
@@ -117,6 +122,8 @@ public class ProfileOtpService {
         }
 
         String normalizedChannel = channel.trim().toUpperCase();
+        // Unknown purposes are refused before anything is stored.
+        OtpPurpose otpPurpose = deliveryPurpose(purpose.trim().toUpperCase());
 
         if (!normalizedChannel.equals("SMS")
                 && !normalizedChannel.equals("EMAIL")) {
@@ -156,15 +163,11 @@ public class ProfileOtpService {
 
         repository.save(challenge);
 
-        if (logOtp) {
-            log.warn(
-                    "DEVELOPMENT OTP | userId={} | purpose={} | channel={} | destination={} | code={}",
-                    userId, purpose, normalizedChannel, destination, otp);
-        } else {
-            log.info(
-                    "OTP challenge generated | userId={} | purpose={} | channel={}",
-                    userId, purpose, normalizedChannel);
-        }
+        // The code itself is never written to the logs.
+        log.info(
+                "OTP challenge generated | userId={} | purpose={} | channel={}",
+                userId, purpose, normalizedChannel);
+        delivery.deliverOtp(destination.trim(), otp, otpPurpose);
 
         return challenge.getChallengeId();
     }

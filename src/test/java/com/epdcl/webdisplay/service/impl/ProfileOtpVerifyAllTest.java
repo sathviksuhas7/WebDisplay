@@ -49,7 +49,7 @@ class ProfileOtpVerifyAllTest {
                 return encoded.equals("h:" + raw);
             }
         };
-        service = new ProfileOtpService(Fakes.repository(ProfileOtpChallengeRepository.class, table), recordingEncoder, false);
+        service = new ProfileOtpService(Fakes.repository(ProfileOtpChallengeRepository.class, table), recordingEncoder, (d, o, pu) -> { });
     }
 
     private static String wrong(String code) {

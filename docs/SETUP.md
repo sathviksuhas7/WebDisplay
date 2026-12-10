@@ -20,7 +20,7 @@ CREATE DATABASE webdisplay_test;   -- used only by the automated tests
 
 ## 2. Configuration
 
-Spring Boot reads these from environment variables (or an IntelliJ run configuration). [`.env.example`](../.env.example) lists every setting with its default.
+Spring Boot reads these from environment variables (or an IntelliJ run configuration). [`.env.example`](../.env.example) shows these variables with their defaults; it is not loaded automatically, so export them or add them to your run configuration.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Never commit real values. `.env` files, logs and upload folders are ignored by G
 ./mvnw spring-boot:run
 ```
 
-The application starts on <http://localhost:1111>. Swagger UI is at `/swagger-ui.html` for permitted roles.
+The application starts on <http://localhost:1111>. Swagger UI (`/swagger-ui.html`) is only enabled in the development profile: `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`.
 
 ## Create the first admin
 
@@ -79,7 +79,7 @@ freshclam                    # download virus signatures
 clamd                        # start the daemon on port 3310
 ```
 
-Detailed scanner, quarantine and integration settings: [SECURITY-AND-INTEGRATION-SETUP.md](SECURITY-AND-INTEGRATION-SETUP.md).
+Scanner and quarantine settings: [UPLOAD-SECURITY.md](UPLOAD-SECURITY.md).
 
 ## Tests
 

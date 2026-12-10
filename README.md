@@ -22,8 +22,8 @@ WebDisplay lets customers manage accounts and transfers, and lets bank staff run
 | **Safe transfers** | Codes bound to one exact transfer, limits, risk-scored review, idempotency keys and optimistic locking, so a retry or double click never moves money twice. Money is `DECIMAL`, never `double`. |
 | **Secure documents** | Every upload is validated, scanned by ClamAV, sanitised, scanned again and encrypted at rest. If the scanner is unavailable, the upload is refused. |
 | **Incident response** | Alerts on attack spikes, Emergency Security Mode switches, time-limited account and IP blocks with forced sign-out, and a full audit log. |
-| **Customer assistant** | A "Need help?" chat that answers from the signed-in customer's own data (balances, transactions, tickets) and links to the right screen. It explains; it never moves money. Questions it cannot answer can go to an optional n8n AI workflow, with only masked account data sent. |
-| **Job scheduler** | Admins create background jobs (transaction summaries, customer messages, helpdesk reminders) from the dashboard. Database-backed claiming means each run happens once, even after a crash. |
+| **Customer assistant** | A "Need help?" chat that answers from the signed-in customer's own data (balances, transactions, tickets) and links to the right screen. It explains; it never moves money. Questions it cannot answer can go to an optional n8n AI workflow, which receives the question, the customer's name, masked account numbers with balances, and recent ticket subjects. |
+| **Job scheduler** | Admins create background jobs (transaction summaries, customer messages, helpdesk reminders) from the dashboard. Database leases stop a job running twice at the same time, even across servers; a run interrupted by a crash is recorded as failed, not silently lost. |
 | **Encrypted backups** | `ops/backup.sh` backs up the database and customer documents with AES-256-GCM, proves every backup can be restored, and the admin dashboard warns when no recent complete backup exists. |
 
 ## Screenshots
@@ -70,7 +70,7 @@ Demo data only: all customers and accounts shown are fictional.
 - Security headers, IP blocking, per-route rate limits, progressive login lockout, one active session per user
 - Two-step sign-in with remembered devices; idle timeout; sign-out when the site is closed and reopened
 - Uploads checked, scanned by ClamAV, sanitised and encrypted at rest; encrypted, restore-tested backups
-- Flyway migrations, OpenAPI docs, optional ELK logging and n8n AI workflow, CI on every push
+- Flyway migrations, OpenAPI docs, optional ELK logging and n8n AI workflow, CI on pushes to main and pull requests
 
 </details>
 
@@ -104,7 +104,7 @@ Some of the harder problems this project solves:
 
 - **Money moves exactly once.** Transfers lock the customer and accounts, use idempotency keys and optimistic locking, and are tested with simultaneous requests and double clicks: no duplicate transfers, no deadlocks.
 - **Security checks that cannot be skipped.** Scam Shield, TrustCircle and one-time codes run on the server in a fixed order inside the transfer transaction, so calling the API directly gets the same checks as the dashboard.
-- **Sessions that behave like a real bank.** One active session per user, idle timeout, and sign-out when the site is closed and reopened, while extra tabs stay signed in. Built so Safari, which restores tab state differently, behaves the same; tested in Chrome with Playwright.
+- **Sessions that behave like a real bank.** One active session per user, idle timeout, and sign-out when the site is closed and reopened, while extra tabs stay signed in. Built around Safari's different tab restore behaviour, and checked with scripted browser runs during development.
 - **Safe uploads.** Files are checked by type and structure, scanned before and after sanitising, and encrypted at rest; attack samples in `security-tests/` check that dangerous files are refused.
 - **Tests that protect real data.** The suite refuses to run against any database whose name does not end in `_test`.
 
@@ -126,7 +126,7 @@ Some of the harder problems this project solves:
 | Database | MySQL 8, Flyway migrations |
 | Frontend | JSP, HTML, CSS, JavaScript |
 | Security | BCrypt, custom session filters, Apache PDFBox, ImageIO, ClamAV |
-| Testing | JUnit 5, Spring Boot Test, MockMvc, MySQL integration tests, Playwright |
+| Testing | JUnit 5, Spring Boot Test, MockMvc, MySQL integration tests, GitHub Actions |
 | Tooling | Maven, Springdoc OpenAPI, GitHub Actions, ELK (optional) |
 
 ## Quick start
@@ -145,7 +145,9 @@ export DB_PASSWORD=your_mysql_password
 ./mvnw spring-boot:run
 ```
 
-Open <http://localhost:1111>. Flyway creates every table on first start. All settings are listed in [`.env.example`](.env.example); create the first admin account as described in [docs/SETUP.md](docs/SETUP.md#create-the-first-admin).
+Open <http://localhost:1111>. Flyway creates every table on first start. [`.env.example`](.env.example) shows the environment variables; export them or add them to your IDE run configuration (the file is not loaded automatically). Create the first admin account as described in [docs/SETUP.md](docs/SETUP.md#create-the-first-admin).
+
+For Swagger UI at `/swagger-ui.html`, run with the development profile: `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`.
 
 During development, one-time codes are printed in the application console instead of being sent by SMS.
 
@@ -164,7 +166,7 @@ mysql -u root -p -e "CREATE DATABASE webdisplay_test;"
 DB_URL=jdbc:mysql://localhost:3306/webdisplay_test ./mvnw clean test
 ```
 
-290 unit and MySQL integration tests cover money rules, transfer protection, Scam Shield, TrustCircle, sign-in, rate limits, the scheduler and upload attacks, including concurrent requests and double clicks. Tests refuse to run against any database whose name does not end in `_test`, and GitHub Actions runs the full suite on every push.
+290 unit and MySQL integration tests cover money rules, transfer protection, Scam Shield, TrustCircle, sign-in, rate limits, the scheduler and upload attacks, including concurrent requests and double clicks. Tests refuse to run against any database whose name does not end in `_test`, and GitHub Actions runs the full suite on every push to `main` and every pull request.
 
 ## Project structure
 
@@ -179,6 +181,9 @@ src/main/java/com/epdcl/webdisplay/
 ├── entity/ repo/      persistence model
 └── dto/ mapper/       API contracts
 src/main/resources/db/migration/   Flyway migrations V1–V9
+src/main/webapp/WEB-INF/jsp/       role dashboards (JSP)
+src/main/resources/static/         dashboard JavaScript and CSS
+src/test/java/                     unit and MySQL integration tests
 docs/                  setup, development record, security design, runbooks
 security-tests/        upload attack samples and runner
 elk/  ops/  n8n/       optional logging, backups, assistant workflow
@@ -189,7 +194,18 @@ elk/  ops/  n8n/       optional logging, backups, assistant workflow
 - [Setup and configuration](docs/SETUP.md)
 - [Development record](docs/DEVELOPMENT.md): architecture, modules, security controls, migrations, history
 - [Scam Shield](docs/SCAM-SHIELD.md) · [TrustCircle](docs/TRUSTCIRCLE.md) · [Incident runbook](docs/INCIDENT-RUNBOOK.md)
-- [Security features](docs/SECURITY-FEATURES.md) · [Upload security](docs/UPLOAD-SECURITY.md) · [API inventory](docs/API-SERVICE-INVENTORY.md)
+- [Upload security](docs/UPLOAD-SECURITY.md) · [API inventory](docs/API-SERVICE-INVENTORY.md)
+- Earlier patch notes and setup guides: [docs/archive](docs/archive/)
+
+## Status and limitations
+
+WebDisplay is a portfolio project built to learn how real banks protect money and accounts. It is not a certified banking service.
+
+- One-time codes are printed to the console. Production needs an SMS or e-mail provider behind `OtpDeliveryService`; the `prod` profile will not start without one.
+- Transfers move money between WebDisplay accounts only; there is no connection to a real payment network.
+- TrustCircle is a prototype inspired by RBI's proposed Trusted Person Mechanism; approval requests appear inside the app only.
+- If the browser has frozen a background tab, it may miss the reopen check and the user is asked to sign in once more.
+- Browser behaviour was checked with scripted runs during development; those runs are not part of the automated test suite.
 
 ## Author
 

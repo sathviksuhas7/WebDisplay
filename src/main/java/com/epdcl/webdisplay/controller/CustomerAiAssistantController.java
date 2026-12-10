@@ -150,7 +150,7 @@ public class CustomerAiAssistantController {
         return new Context(customer.getCustomerName(), accounts, txns, beneficiaries, tickets);
     }
 
-    /** Optional generative AI through n8n. Only masked account data is sent. */
+    /** Optional generative AI through n8n. Sends the question, customer name, masked account numbers with balances and status, and up to five recent ticket subjects. */
     private String askN8n(User user, String message, Context ctx) {
         try {
             Map<String, Object> customerContext = new LinkedHashMap<>();
