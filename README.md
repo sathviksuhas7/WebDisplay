@@ -12,7 +12,15 @@ WebDisplay lets customers manage accounts and transfers, and lets bank staff run
 
 ## Why I built this
 
-Most online banking fraud today doesn't break into a system. It talks a real customer into sending the money themselves: a fake bank officer on the phone, a "digital arrest" threat, an urgent investment tip. A password and an OTP can't stop that, because the customer is the one entering them. I wanted to build a bank that pushes back at the moment it matters, with safety questions before a risky payment, a trusted person who can say no, and staff who see the warning signs. Building it taught me where the hard parts of backend work really are: making sure money moves exactly once under retries and concurrent requests, ordering security checks so the API can't skip them, and testing all of it against a real database.
+I wanted to build a banking application the way a real bank has to be built, not a demo with a balance column. Real banks are attacked from every side, so I designed WebDisplay around those attacks:
+
+- **People get tricked into sending money.** Most digital payment fraud doesn't break into a system. A fake bank officer, a "digital arrest" call or an urgent investment tip pushes the customer to send the money themselves, and a password and OTP can't stop that because the customer is the one entering them. So WebDisplay asks Scam Shield safety questions before a risky payment, and lets the customer name a TrustCircle trusted person who must approve large transfers.
+- **Passwords get stolen.** Two-step sign-in, remembered devices, lockout, rate limits, one session per user, and a "This wasn't me" button that freezes transfers at once.
+- **Uploaded files are a way in.** Identity documents are a classic route for malware and web shells. Every upload goes through more than 40 checks, a ClamAV scan, a rebuild and a second scan before it is encrypted, and I tested this against 34 crafted attack files.
+- **Money must move exactly once.** Retries, double clicks and simultaneous requests must never send money twice or lose it.
+- **A bank is run by its staff too.** Employees, Bank Managers, Helpdesk agents and Admins each get their own dashboard to verify customers, investigate, respond to attacks and keep an audit trail.
+
+Building it taught me where the hard parts of backend work are: transactions and concurrency, ordering security checks so the API can't skip them, failing safe when a dependency such as ClamAV is down, and proving all of it with tests against a real database.
 
 ---
 
@@ -24,7 +32,7 @@ Most online banking fraud today doesn't break into a system. It talks a real cus
 | **TrustCircle** | A customer can name a trusted person who must approve transfers above a chosen amount, with 24-hour cooling periods on every change. Inspired by RBI's draft Trusted Person Mechanism (Nov 2026). |
 | **Hardened sign-in** | One-time sign-in codes (staff every time, customers on new devices), remembered devices, lockout, rate limits, one active session per user, sign-out when the site is closed and reopened. |
 | **Safe transfers** | Codes bound to one exact transfer, limits, risk-scored review, idempotency keys and optimistic locking, so a retry or double click never moves money twice. Money is `DECIMAL`, never `double`. |
-| **Secure documents** | Every upload is validated, scanned by ClamAV, sanitised, scanned again and encrypted at rest. If the scanner is unavailable, the upload is refused. |
+| **Secure documents** | Every upload goes through more than 40 checks: real file type from its bytes, disguised programs and scripts, files hidden inside images and PDFs, PDF JavaScript and auto-actions, Base64 payloads in metadata, spoofed file names and decompression bombs. It is then scanned by ClamAV, rebuilt, scanned again and encrypted at rest. If ClamAV is unavailable, the upload is refused. Refused files are kept as encrypted quarantine samples with a full report for the admin, and repeat offenders are locked out. |
 | **Incident response** | Alerts on attack spikes, Emergency Security Mode switches, time-limited account and IP blocks with forced sign-out, and a full audit log. |
 | **Customer assistant** | A "Need help?" chat that answers from the signed-in customer's own data (balances, transactions, tickets) and links to the right screen. It explains; it never moves money. Questions it cannot answer can go to an optional n8n AI workflow, which receives the question, the customer's name, masked account numbers with balances, and recent ticket subjects. |
 | **Job scheduler** | Admins create background jobs (transaction summaries, customer messages, helpdesk reminders) from the dashboard. Database leases stop a job running twice at the same time, even across servers; a run interrupted by a crash is recorded as failed, not silently lost. |
@@ -71,7 +79,8 @@ Demo data only: all customers and accounts shown are fictional.
 - Upload security incidents, job scheduler, audit history, backup status, themes
 
 **Platform**
-- Security headers, IP blocking, per-route rate limits, progressive login lockout, one active session per user
+- Security headers, CSRF tokens, IP blocking, per-route rate limits, progressive login lockout, one active session per user
+- Account numbers masked for staff; Emergency Security Mode can pause all transfers or new payees, require a code on every transfer and tighten sign-in
 - Two-step sign-in with remembered devices; idle timeout; sign-out when the site is closed and reopened
 - Uploads checked, scanned by ClamAV, sanitised and encrypted at rest; encrypted, restore-tested backups
 - Flyway migrations, OpenAPI docs, optional ELK logging and n8n AI workflow, CI on pushes to main and pull requests
@@ -109,7 +118,7 @@ Some of the harder problems this project solves:
 - **Money moves exactly once.** Transfers lock the customer and accounts, use idempotency keys and optimistic locking, and are tested with simultaneous requests and double clicks: no duplicate transfers, no deadlocks.
 - **Security checks that cannot be skipped.** Scam Shield, TrustCircle and one-time codes run on the server in a fixed order inside the transfer transaction, so calling the API directly gets the same checks as the dashboard.
 - **Sessions that behave like a real bank.** One active session per user, idle timeout, and sign-out when the site is closed and reopened, while extra tabs stay signed in. Built around Safari's different tab restore behaviour, and checked with scripted browser runs during development.
-- **Safe uploads.** Files are checked by type and structure, scanned before and after sanitising, and encrypted at rest; attack samples in `security-tests/` check that dangerous files are refused.
+- **Safe uploads that don't block real users.** 34 crafted attack files in `security-tests/` (a script named `.pdf`, an EXE named `.jpg`, a ZIP hidden in a JPEG, PDF JavaScript in an old revision, Log4Shell in a PDF title, EICAR inside a PDF attachment, right-to-left file-name spoofing and more) must all be refused. Nine clean real-world files, such as phone photos with EXIF data, Samsung motion photos and PDFs with web links, must still be accepted. Attackers get only a reference number, never which check fired. Details: [docs/UPLOAD-SECURITY.md](docs/UPLOAD-SECURITY.md).
 - **Tests that protect real data.** The suite refuses to run against any database whose name does not end in `_test`.
 
 ## Roles
