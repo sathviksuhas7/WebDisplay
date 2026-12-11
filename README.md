@@ -10,6 +10,12 @@
 
 WebDisplay lets customers manage accounts and transfers, and lets bank staff run accounts, identity verification, support and security from role-based dashboards. Beyond the banking basics, it focuses on what real banks fight every day: scams that pressure customers into sending money, stolen passwords, malicious uploads and money moving twice.
 
+<p align="center">
+  <img src="screenshots/scam-shield-demo.gif" alt="Scam Shield stopping a payment when the customer says someone is guiding them on a call" width="480">
+  <br>
+  <em>Scam Shield in action: the customer says someone is guiding them on a call, so the payment is stopped and no money leaves the account.</em>
+</p>
+
 ## Why I built this
 
 I wanted to build a banking application the way a real bank has to be built, not a demo with a balance column. Real banks are attacked from every side, so I designed WebDisplay around those attacks:
