@@ -10,6 +10,10 @@
 
 WebDisplay lets customers manage accounts and transfers, and lets bank staff run accounts, identity verification, support and security from role-based dashboards. Beyond the banking basics, it focuses on what real banks fight every day: scams that pressure customers into sending money, stolen passwords, malicious uploads and money moving twice.
 
+## Why I built this
+
+Most online banking fraud today doesn't break into a system. It talks a real customer into sending the money themselves: a fake bank officer on the phone, a "digital arrest" threat, an urgent investment tip. A password and an OTP can't stop that, because the customer is the one entering them. I wanted to build a bank that pushes back at the moment it matters, with safety questions before a risky payment, a trusted person who can say no, and staff who see the warning signs. Building it taught me where the hard parts of backend work really are: making sure money moves exactly once under retries and concurrent requests, ordering security checks so the API can't skip them, and testing all of it against a real database.
+
 ---
 
 ## Highlights
@@ -195,7 +199,6 @@ elk/  ops/  n8n/       optional logging, backups, assistant workflow
 - [Development record](docs/DEVELOPMENT.md): architecture, modules, security controls, migrations, history
 - [Scam Shield](docs/SCAM-SHIELD.md) · [TrustCircle](docs/TRUSTCIRCLE.md) · [Incident runbook](docs/INCIDENT-RUNBOOK.md)
 - [Upload security](docs/UPLOAD-SECURITY.md) · [API inventory](docs/API-SERVICE-INVENTORY.md)
-- Earlier patch notes and setup guides: [docs/archive](docs/archive/)
 
 ## Status and limitations
 
@@ -209,4 +212,8 @@ WebDisplay is a portfolio project built to learn how real banks protect money an
 
 ## Author
 
-**O Sathvik Suhas** · Java · Spring Boot · MySQL · Application security
+**Sathvik Suhas** · Java · Spring Boot · MySQL · Application security
+
+## License
+
+[MIT](LICENSE)
